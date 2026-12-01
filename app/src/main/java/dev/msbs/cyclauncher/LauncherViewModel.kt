@@ -298,6 +298,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val privateSpaceUser: StateFlow<UserHandle?> = _privateSpaceUser
 
     private var iconPackLoadJob: Job? = null
+    private val wallpaperRefreshLock = Any()
+    private var wallpaperRefreshJob: Job? = null
+    private var wallpaperRefreshRetryingJob: Job? = null
+    @Volatile
+    private var hasResolvedWallpaperColors: Boolean = false
     private var prewarmJob: Job? = null
     private var privateLoadJob: Job? = null
     private val workLoadJobs = mutableMapOf<UserHandle, Job>()
@@ -380,6 +385,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             appColorManager.reloadFromPrefs()
             withContext(Dispatchers.Main) {
                 reloadSettingsInternal(reloadIconPack = false)
+                refreshDynamicWallpaperColor(application, allowRetry = true)
             }
             val savedIconPack = prefs.safeGetString("icon_pack_package", null)?.takeIf { it.isNotBlank() }
             _selectedIconPack.value = savedIconPack
@@ -1248,7 +1254,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         loadInstalledApps()
-        refreshDynamicWallpaperColor(safeContext)
+        refreshDynamicWallpaperColor(getApplication(), allowRetry = true)
         _searchListAlignment.value = if (_handSide.value == HandSide.LEFT) TextAlign.Start else TextAlign.End
     }
 
@@ -1262,7 +1268,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _searchListAlignment.value = if (_handSide.value == HandSide.LEFT) TextAlign.Start else TextAlign.End
         
         val savedColor = prefs.safeGetString("accent_color", AccentColor.SKY.name) ?: AccentColor.SKY.name
-        _accentColor.value = AccentColor.fromName(savedColor, null)
+        if (savedColor == "WALLPAPER") {
+            val cachedTheme = AccentColor.getCachedWallpaperTheme()
+                ?: AccentColor.loadPersistedWallpaperTheme(safeContext)
+            if (cachedTheme != null) {
+                _isWallpaperDark.value = cachedTheme.isDark
+                _accentColor.value = AccentColor.wallpaperFromColor(cachedTheme.accentColor)
+            } else if (!_accentColor.value.isDynamicWallpaper) {
+                _accentColor.value = AccentColor.fromName(savedColor, null)
+            }
+        } else {
+            _accentColor.value = AccentColor.fromName(savedColor, null)
+        }
         
         val savedTextColor = prefs.safeGetString("primary_text_color", PrimaryTextColor.WHITE.name) ?: PrimaryTextColor.WHITE.name
         _primaryTextColor.value = PrimaryTextColor.fromName(savedTextColor)
@@ -1528,24 +1545,88 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setAccentColor(color: AccentColor) {
         _accentColor.value = color
         editPrefs { putString("accent_color", color.name) }
+        if (color.isDynamicWallpaper) {
+            refreshDynamicWallpaperColor(getApplication())
+        }
     }
 
-    fun refreshDynamicWallpaperColor(context: Context, cachedColors: WallpaperColors? = null) {
-        val appContext = context.applicationContext
-        viewModelScope.launch(Dispatchers.IO) {
-            val theme = AccentColor.resolveWallpaperTheme(appContext, cachedColors)
-            if (_isWallpaperDark.value != theme.isDark) {
-                _isWallpaperDark.value = theme.isDark
+    private fun applyResolvedWallpaperTheme(theme: AccentColor.Companion.WallpaperTheme) {
+        if (_isWallpaperDark.value != theme.isDark) {
+            _isWallpaperDark.value = theme.isDark
+        }
+        _accentColor.update { current ->
+            if (current.isDynamicWallpaper && current.color != theme.accentColor) {
+                AccentColor.wallpaperFromColor(theme.accentColor)
+            } else {
+                current
             }
-            if (_accentColor.value.isDynamicWallpaper) {
-                if (_accentColor.value.color != theme.accentColor) {
-                    _accentColor.value = AccentColor(
-                        name = "WALLPAPER",
-                        displayName = "Hue Angle Shift",
-                        color = theme.accentColor,
-                        glowColor = theme.accentColor.copy(alpha = 0.2f),
-                        isDynamicWallpaper = true
-                    )
+        }
+    }
+
+    fun refreshDynamicWallpaperColor(
+        context: Context,
+        cachedColors: WallpaperColors? = null,
+        allowRetry: Boolean = false
+    ) {
+        val appContext = context.applicationContext ?: getApplication<Application>()
+        synchronized(wallpaperRefreshLock) {
+            val wasRetrying = wallpaperRefreshRetryingJob?.isActive == true
+            val shouldRetry = allowRetry ||
+                (cachedColors == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && (!hasResolvedWallpaperColors || wasRetrying))
+
+            wallpaperRefreshJob?.cancel()
+            wallpaperRefreshJob = viewModelScope.launch(Dispatchers.IO) {
+                val thisJob = coroutineContext[Job]
+                try {
+                    val initialTheme = AccentColor.resolveWallpaperTheme(appContext, cachedColors)
+                    val isUnlockedNow = appContext.isUserUnlockedSafe()
+                    if (initialTheme.hasWallpaperColors) {
+                        if (isUnlockedNow) {
+                            hasResolvedWallpaperColors = true
+                        }
+                        applyResolvedWallpaperTheme(initialTheme)
+                        return@launch
+                    }
+
+                    if (!isUnlockedNow || !shouldRetry) {
+                        if (isUnlockedNow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            AccentColor.commitSettledWallpaperTheme(appContext, initialTheme)
+                        }
+                        applyResolvedWallpaperTheme(initialTheme)
+                        return@launch
+                    }
+
+                    synchronized(wallpaperRefreshLock) {
+                        wallpaperRefreshRetryingJob = thisJob
+                    }
+
+                    if (AccentColor.loadPersistedWallpaperTheme(appContext) == null) {
+                        applyResolvedWallpaperTheme(initialTheme)
+                    }
+
+                    var latestTheme = initialTheme
+                    for (waitMs in longArrayOf(500L, 1200L, 2500L)) {
+                        delay(waitMs)
+                        latestTheme = AccentColor.resolveWallpaperTheme(appContext, null)
+                        if (latestTheme.hasWallpaperColors) {
+                            if (appContext.isUserUnlockedSafe()) {
+                                hasResolvedWallpaperColors = true
+                            }
+                            applyResolvedWallpaperTheme(latestTheme)
+                            return@launch
+                        }
+                    }
+
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && appContext.isUserUnlockedSafe()) {
+                        AccentColor.commitSettledWallpaperTheme(appContext, latestTheme)
+                    }
+                    applyResolvedWallpaperTheme(latestTheme)
+                } finally {
+                    synchronized(wallpaperRefreshLock) {
+                        if (wallpaperRefreshRetryingJob === thisJob) {
+                            wallpaperRefreshRetryingJob = null
+                        }
+                    }
                 }
             }
         }

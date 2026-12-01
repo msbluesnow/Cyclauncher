@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Intent.ACTION_USER_UNLOCKED -> {
                     initAppWidgets()
+                    registerWallpaperColorsListenerIfNeeded()
                     viewModel.onUserUnlocked(application)
                 }
                 Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE,
@@ -141,6 +142,10 @@ class MainActivity : ComponentActivity() {
                 "android.intent.action.THEME_CHANGED",
                 "com.samsung.android.theme.SAMSUNG_THEME_CHANGED" -> {
                     viewModel.invalidateAllIconCaches()
+                    viewModel.refreshDynamicWallpaperColor(this@MainActivity)
+                }
+                "android.intent.action.WALLPAPER_CHANGED" -> {
+                    viewModel.refreshDynamicWallpaperColor(this@MainActivity, allowRetry = true)
                 }
             }
         }
@@ -219,6 +224,7 @@ class MainActivity : ComponentActivity() {
             addAction("android.intent.action.OVERLAY_CHANGED")
             addAction("android.intent.action.THEME_CHANGED")
             addAction("com.samsung.android.theme.SAMSUNG_THEME_CHANGED")
+            addAction("android.intent.action.WALLPAPER_CHANGED")
             addAction("android.intent.action.PROFILE_AVAILABLE")
             addAction("android.intent.action.PROFILE_UNAVAILABLE")
             addAction("android.intent.action.PROFILE_ACCESSIBLE")
@@ -233,16 +239,7 @@ class MainActivity : ComponentActivity() {
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
         
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-            val wpManager = getSystemService(android.app.WallpaperManager::class.java)
-            val listener = android.app.WallpaperManager.OnColorsChangedListener { colors, _ ->
-                viewModel.refreshDynamicWallpaperColor(this@MainActivity, colors)
-            }
-            try {
-                wpManager?.addOnColorsChangedListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
-                wallpaperColorsListener = listener
-            } catch (_: Exception) {}
-        }
+        registerWallpaperColorsListenerIfNeeded()
 
         enableEdgeToEdge()
 
@@ -533,6 +530,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun registerWallpaperColorsListenerIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperColorsListener == null) {
+            val wpManager = getSystemService(android.app.WallpaperManager::class.java)
+            val listener = android.app.WallpaperManager.OnColorsChangedListener { colors, which ->
+                val isSystemWallpaper = (which and android.app.WallpaperManager.FLAG_SYSTEM) != 0
+                val systemColors = if (isSystemWallpaper) colors else null
+                viewModel.refreshDynamicWallpaperColor(
+                    context = this@MainActivity,
+                    cachedColors = systemColors,
+                    allowRetry = isSystemWallpaper && colors == null
+                )
+            }
+            try {
+                wpManager?.addOnColorsChangedListener(listener, android.os.Handler(android.os.Looper.getMainLooper()))
+                wallpaperColorsListener = listener
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun initAppWidgetsIfUnlocked() {
         if (isUserUnlockedSafe()) {
             initAppWidgets()
@@ -743,6 +759,7 @@ class MainActivity : ComponentActivity() {
                 clearPendingProfileLaunch()
             }
         }
+        registerWallpaperColorsListenerIfNeeded()
         viewModel.refreshDynamicWallpaperColor(this)
         val shouldHideStatusBar = viewModel.hideStatusBar.value
         updateStatusBarVisibility(shouldHideStatusBar)
@@ -779,10 +796,15 @@ class MainActivity : ComponentActivity() {
         val diff = prevConfig?.diff(newConfig) ?: -1
         lastConfiguration = Configuration(newConfig)
 
-        if (diff == -1 || (diff and ActivityInfo.CONFIG_UI_MODE) != 0) {
+        val uiModeChanged = diff == -1 || (diff and ActivityInfo.CONFIG_UI_MODE) != 0
+        val assetsChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (diff == -1 || (diff and ActivityInfo.CONFIG_ASSETS_PATHS) != 0)
+        if (uiModeChanged) {
             enableEdgeToEdge()
             val shouldHideStatusBar = viewModel.hideStatusBar.value
             updateStatusBarVisibility(shouldHideStatusBar)
+        }
+        if (uiModeChanged || assetsChanged) {
             viewModel.refreshDynamicWallpaperColor(this)
         }
 

@@ -10,6 +10,8 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import dev.msbs.cyclauncher.utils.getSafeStorageContext
+import dev.msbs.cyclauncher.utils.isUserUnlockedSafe
 
 /**
  * Represents an accent color theme for Cyclauncher.
@@ -145,9 +147,14 @@ data class AccentColor(
             }
         }
 
+        private const val WALLPAPER_CACHE_PREFS = "launcher_cache_prefs"
+        private const val KEY_CACHED_WALLPAPER_ACCENT_ARGB = "cached_wallpaper_accent_argb"
+        private const val KEY_CACHED_WALLPAPER_IS_DARK = "cached_wallpaper_is_dark"
+
         data class WallpaperTheme(
             val isDark: Boolean,
-            val accentColor: Color
+            val accentColor: Color,
+            val hasWallpaperColors: Boolean = true
         )
 
         private data class CachedWallpaperState(
@@ -156,7 +163,8 @@ data class AccentColor(
             val secondaryArgb: Int?,
             val tertiaryArgb: Int?,
             val hints: Int,
-            val uiModeNight: Int
+            val uiModeNight: Int,
+            val resolvedWhileUnlocked: Boolean
         )
 
         @Volatile
@@ -169,12 +177,80 @@ data class AccentColor(
         fun getCachedWallpaperTheme(): WallpaperTheme? = cachedWallpaperState?.theme
 
         /**
+         * Loads the last known dynamic wallpaper theme from device-protected storage.
+         * Safe to call during Direct Boot and on the Main Thread (uses `launcher_cache_prefs`).
+         */
+        fun loadPersistedWallpaperTheme(context: Context): WallpaperTheme? {
+            return try {
+                val prefs = context.getSafeStorageContext()
+                    .getSharedPreferences(WALLPAPER_CACHE_PREFS, Context.MODE_PRIVATE)
+                if (!prefs.contains(KEY_CACHED_WALLPAPER_ACCENT_ARGB)) return null
+                val argb = prefs.getInt(KEY_CACHED_WALLPAPER_ACCENT_ARGB, 0)
+                if (argb == 0) return null
+                val isDark = prefs.getBoolean(KEY_CACHED_WALLPAPER_IS_DARK, false)
+                WallpaperTheme(
+                    isDark = isDark,
+                    accentColor = Color(argb),
+                    hasWallpaperColors = false
+                )
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        /**
+         * Persists a resolved [WallpaperTheme] to device-protected storage when the user is unlocked.
+         */
+        fun persistWallpaperTheme(context: Context, theme: WallpaperTheme) {
+            if (!context.isUserUnlockedSafe()) return
+            try {
+                val prefs = context.getSafeStorageContext()
+                    .getSharedPreferences(WALLPAPER_CACHE_PREFS, Context.MODE_PRIVATE)
+                val argb = theme.accentColor.toArgb()
+                if (argb == 0) return
+                val sameArgb = prefs.contains(KEY_CACHED_WALLPAPER_ACCENT_ARGB) &&
+                    prefs.getInt(KEY_CACHED_WALLPAPER_ACCENT_ARGB, 0) == argb
+                val sameDark = prefs.contains(KEY_CACHED_WALLPAPER_IS_DARK) &&
+                    prefs.getBoolean(KEY_CACHED_WALLPAPER_IS_DARK, false) == theme.isDark
+                if (sameArgb && sameDark) return
+                prefs.edit()
+                    .putInt(KEY_CACHED_WALLPAPER_ACCENT_ARGB, argb)
+                    .putBoolean(KEY_CACHED_WALLPAPER_IS_DARK, theme.isDark)
+                    .apply()
+            } catch (_: Exception) {}
+        }
+
+        /**
+         * Publishes a settled fallback [WallpaperTheme] (e.g. Android 12+ Material You scheme
+         * when WallpaperColors remained unavailable after retries) to memory and disk cache.
+         */
+        fun commitSettledWallpaperTheme(context: Context, theme: WallpaperTheme) {
+            if (!context.isUserUnlockedSafe()) return
+            val uiModeNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            cachedWallpaperState = CachedWallpaperState(
+                theme = theme,
+                primaryArgb = null,
+                secondaryArgb = null,
+                tertiaryArgb = null,
+                hints = 0,
+                uiModeNight = uiModeNight,
+                resolvedWhileUnlocked = true
+            )
+            persistWallpaperTheme(context, theme)
+        }
+
+        /**
          * Resolves both wallpaper darkness and adaptive accent color in a SINGLE pass,
          * with atomic in-memory caching to eliminate redundant Binder IPC calls to WallpaperManager.
          */
         fun resolveWallpaperTheme(context: Context, cachedColors: WallpaperColors? = null): WallpaperTheme {
+            val isUnlocked = context.isUserUnlockedSafe()
+            val uiModeNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
             return try {
-                val uiModeNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                if (!isUnlocked && cachedColors == null) {
+                    loadPersistedWallpaperTheme(context)?.let { return it }
+                }
+
                 var colors = cachedColors
                 if (colors == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                     val wpManager = context.getSystemService(Context.WALLPAPER_SERVICE) as? WallpaperManager
@@ -190,45 +266,75 @@ data class AccentColor(
                 val hints = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) colors?.colorHints ?: 0 else 0
 
                 val cached = cachedWallpaperState
-                if (cached != null) {
-                    val sameColors = primaryArgb != null &&
-                        primaryArgb == cached.primaryArgb &&
-                        secondaryArgb == cached.secondaryArgb &&
-                        tertiaryArgb == cached.tertiaryArgb &&
-                        hints == cached.hints
-                    val sameFallbackMode = primaryArgb == null &&
-                        cached.primaryArgb == null &&
-                        uiModeNight == cached.uiModeNight
-                    if (sameColors || sameFallbackMode) {
-                        return cached.theme
+                if (cached != null && primaryArgb != null &&
+                    primaryArgb == cached.primaryArgb &&
+                    secondaryArgb == cached.secondaryArgb &&
+                    tertiaryArgb == cached.tertiaryArgb &&
+                    hints == cached.hints
+                ) {
+                    if (isUnlocked && !cached.resolvedWhileUnlocked) {
+                        cachedWallpaperState = cached.copy(resolvedWhileUnlocked = true)
+                        persistWallpaperTheme(context, cached.theme)
                     }
+                    return cached.theme
                 }
 
-                val isWpDark = isWallpaperDark(context, colors)
-                var rawColor: Color? = null
                 if (primaryArgb != null) {
-                    rawColor = Color(primaryArgb)
+                    val isWpDark = isWallpaperDark(context, colors)
+                    val finalColor = applyAdaptiveHueShift(Color(primaryArgb), isWpDark)
+                    val theme = WallpaperTheme(
+                        isDark = isWpDark,
+                        accentColor = finalColor,
+                        hasWallpaperColors = true
+                    )
+                    cachedWallpaperState = CachedWallpaperState(
+                        theme = theme,
+                        primaryArgb = primaryArgb,
+                        secondaryArgb = secondaryArgb,
+                        tertiaryArgb = tertiaryArgb,
+                        hints = hints,
+                        uiModeNight = uiModeNight,
+                        resolvedWhileUnlocked = isUnlocked
+                    )
+                    if (isUnlocked) {
+                        persistWallpaperTheme(context, theme)
+                    }
+                    return theme
                 }
 
-                if (rawColor == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val isWpDark = uiModeNight == Configuration.UI_MODE_NIGHT_YES
+                val persisted = loadPersistedWallpaperTheme(context)
+                if (!isUnlocked) {
+                    return persisted ?: WallpaperTheme(
+                        isDark = isWpDark,
+                        accentColor = applyAdaptiveHueShift(Color(0xFF19AEFF), isWpDark),
+                        hasWallpaperColors = false
+                    )
+                }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val scheme = if (isWpDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-                    rawColor = scheme.primary
+                    val finalColor = applyAdaptiveHueShift(scheme.primary, isWpDark)
+                    return WallpaperTheme(
+                        isDark = isWpDark,
+                        accentColor = finalColor,
+                        hasWallpaperColors = false
+                    )
                 }
 
-                val finalColor = applyAdaptiveHueShift(rawColor ?: Color(0xFF19AEFF), isWpDark)
-                val theme = WallpaperTheme(isDark = isWpDark, accentColor = finalColor)
-                cachedWallpaperState = CachedWallpaperState(
-                    theme = theme,
-                    primaryArgb = primaryArgb,
-                    secondaryArgb = secondaryArgb,
-                    tertiaryArgb = tertiaryArgb,
-                    hints = hints,
-                    uiModeNight = uiModeNight
+                persisted ?: WallpaperTheme(
+                    isDark = isWpDark,
+                    accentColor = applyAdaptiveHueShift(Color(0xFF19AEFF), isWpDark),
+                    hasWallpaperColors = false
                 )
-                theme
             } catch (_: Exception) {
-                val isNight = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-                WallpaperTheme(isDark = isNight, accentColor = applyAdaptiveHueShift(Color(0xFF19AEFF), isNight))
+                loadPersistedWallpaperTheme(context)?.let { return it }
+                val isNight = uiModeNight == Configuration.UI_MODE_NIGHT_YES
+                WallpaperTheme(
+                    isDark = isNight,
+                    accentColor = applyAdaptiveHueShift(Color(0xFF19AEFF), isNight),
+                    hasWallpaperColors = false
+                )
             }
         }
 
@@ -238,7 +344,12 @@ data class AccentColor(
          */
         fun getWallpaperAccentColor(context: Context, cachedColors: WallpaperColors? = null): Color {
             if (cachedColors == null) {
-                cachedWallpaperState?.let { return it.theme.accentColor }
+                val cached = cachedWallpaperState
+                if (cached != null && cached.theme.hasWallpaperColors &&
+                    (cached.resolvedWhileUnlocked || !context.isUserUnlockedSafe())
+                ) {
+                    return cached.theme.accentColor
+                }
             }
             return resolveWallpaperTheme(context, cachedColors).accentColor
         }
@@ -356,12 +467,8 @@ data class AccentColor(
          */
         fun fromName(name: String, context: Context? = null): AccentColor {
             if (name == "WALLPAPER") {
-                return if (context != null) wallpaper(context) else AccentColor(
-                    name = "WALLPAPER",
-                    displayName = "Hue Angle Shift",
-                    color = Color(0xFF19AEFF),
-                    glowColor = Color(0x3319AEFF),
-                    isDynamicWallpaper = true
+                return if (context != null) wallpaper(context) else wallpaperFromColor(
+                    cachedWallpaperState?.theme?.accentColor ?: Color(0xFF19AEFF)
                 )
             }
             if (name.startsWith("CUSTOM_") || name.startsWith("#")) {

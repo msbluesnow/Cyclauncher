@@ -2410,13 +2410,15 @@ private fun AccentColorDialog(
     val isWpDark = isWallpaperDark
     val wallpaperColor by produceState(
         initialValue = AccentColor.getCachedWallpaperTheme()?.accentColor
+            ?: AccentColor.loadPersistedWallpaperTheme(context)?.accentColor
             ?: if (selectedColor.isDynamicWallpaper) selectedColor.color else AccentColor.ECHO_BLUE_LIGHT.color,
         key1 = context,
-        key2 = isWpDark
+        key2 = isWpDark,
+        key3 = selectedColor.color
     ) {
-        val cached = AccentColor.getCachedWallpaperTheme()
-        value = cached?.accentColor ?: withContext(Dispatchers.IO) {
-            AccentColor.getWallpaperAccentColor(context)
+        val appContext = context.applicationContext ?: context
+        value = withContext(Dispatchers.IO) {
+            AccentColor.resolveWallpaperTheme(appContext).accentColor
         }
     }
 
