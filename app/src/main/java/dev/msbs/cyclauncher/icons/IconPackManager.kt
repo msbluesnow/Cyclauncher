@@ -1,5 +1,6 @@
 package dev.msbs.cyclauncher.icons
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -92,18 +93,20 @@ object IconPackManager {
             val jsonStr = Settings.Secure.getString(cr, "theme_customization_overlay_packages")
             if (!jsonStr.isNullOrBlank()) {
                 val json = JSONObject(jsonStr)
+                // Check launcher-specific keys first; ignore pure SystemUI/Android/Settings RRO
+                // overlays that do not provide a launcher icon pack (appfilter or theme intent).
                 val iconPackKeys = listOf(
-                    "android.theme.customization.icon_pack.android",
                     "android.theme.customization.icon_pack.launcher",
-                    "android.theme.customization.icon_pack.systemui",
-                    "android.theme.customization.icon_pack.settings",
                     "android.theme.customization.icon_pack",
-                    "android.theme.customization.iconpack.icon"
+                    "android.theme.customization.iconpack.icon",
+                    "android.theme.customization.icon_pack.android",
+                    "android.theme.customization.icon_pack.systemui",
+                    "android.theme.customization.icon_pack.settings"
                 )
                 for (key in iconPackKeys) {
-                    if (json.has(key)) {
-                        val pkg = json.optString(key)
-                        if (pkg.isNotBlank() && isPackageInstalled(context, pkg)) {
+                    if (json.has(key) && !json.isNull(key)) {
+                        val pkg = json.optString(key, "").trim()
+                        if (pkg.isNotBlank() && isValidLauncherIconPack(context, pkg)) {
                             return pkg
                         }
                     }
@@ -124,15 +127,68 @@ object IconPackManager {
         )
         for (key in settingKeys) {
             try {
-                val pkg = Settings.Secure.getString(cr, key)
-                    ?: Settings.System.getString(cr, key)
-                if (!pkg.isNullOrBlank() && isPackageInstalled(context, pkg)) {
+                val pkg = (Settings.Secure.getString(cr, key)
+                    ?: Settings.System.getString(cr, key))?.trim()
+                if (!pkg.isNullOrBlank() && isValidLauncherIconPack(context, pkg)) {
                     return pkg
                 }
             } catch (_: Exception) {}
         }
 
         return null
+    }
+
+    /**
+     * Returns true if [packageName] is installed and represents a genuine launcher icon pack
+     * (either shipping an appfilter XML resource/asset or handling a standard launcher icon pack
+     * theme intent), filtering out pure SystemUI/Android/Settings RRO overlays.
+     */
+    internal fun isValidLauncherIconPack(context: Context, packageName: String): Boolean {
+        if (packageName.isBlank() || packageName == context.packageName) return false
+        if (!isPackageInstalled(context, packageName)) return false
+        val pm = context.packageManager
+        return hasAppFilterResource(pm, packageName) || handlesIconPackIntent(pm, packageName)
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun hasAppFilterResource(pm: PackageManager, packageName: String): Boolean {
+        return try {
+            val res = pm.getResourcesForApplication(packageName)
+            if (res.getIdentifier("appfilter", "xml", packageName) != 0 ||
+                res.getIdentifier("theme_resources", "xml", packageName) != 0 ||
+                res.getIdentifier("iconpack", "xml", packageName) != 0
+            ) {
+                return true
+            }
+            for (assetName in listOf("appfilter.xml", "iconpack.xml")) {
+                try {
+                    res.assets.open(assetName).use { return true }
+                } catch (_: Exception) {}
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun handlesIconPackIntent(pm: PackageManager, packageName: String): Boolean {
+        for (action in THEME_INTENT_ACTIONS) {
+            try {
+                val intent = Intent(action).setPackage(packageName)
+                if (queryIntentActivities(pm, intent).isNotEmpty()) {
+                    return true
+                }
+            } catch (_: Exception) {}
+        }
+        for (cat in THEME_CATEGORIES) {
+            try {
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(cat).setPackage(packageName)
+                if (queryIntentActivities(pm, intent).isNotEmpty()) {
+                    return true
+                }
+            } catch (_: Exception) {}
+        }
+        return false
     }
 
     private fun isPackageInstalled(context: Context, packageName: String): Boolean {

@@ -107,7 +107,7 @@ fun RectangularAlphabetWheel(
             derivedStateOf { floatIndex.roundToInt() % alphabet.size }
         }
 
-        LaunchedEffect(activeIndex) {
+        LaunchedEffect(activeIndex, isTapAnimating) {
             val candidate = alphabet[activeIndex]
             if (!isTapAnimating && (userHasInteracted || selectedLetter != null) && candidate != lastEmittedLetter) {
                 lastEmittedLetter = candidate

@@ -971,10 +971,23 @@ private fun ColumnScope.TagsContentBlock(
 
     val uniquePopularTags = remember(popularTags) { popularTags.distinctBy { it.first.id } }
     val localPopularTags = remember { mutableStateListOf<Pair<Tag, List<AppInfo>>>().apply { addAll(uniquePopularTags) } }
-    LaunchedEffect(uniquePopularTags, draggingTagId) {
+    var pendingExternalPopularTags by remember { mutableStateOf<List<Pair<Tag, List<AppInfo>>>?>(null) }
+    LaunchedEffect(uniquePopularTags) {
         if (draggingTagId == null) {
             localPopularTags.clear()
             localPopularTags.addAll(uniquePopularTags)
+            pendingExternalPopularTags = null
+        } else {
+            pendingExternalPopularTags = uniquePopularTags
+        }
+    }
+    LaunchedEffect(draggingTagId) {
+        if (draggingTagId == null) {
+            pendingExternalPopularTags?.let { pending ->
+                localPopularTags.clear()
+                localPopularTags.addAll(pending)
+                pendingExternalPopularTags = null
+            }
         }
     }
 
@@ -984,6 +997,12 @@ private fun ColumnScope.TagsContentBlock(
 
     LaunchedEffect(isReorderMode) {
         if (!isReorderMode) {
+            if (draggingTagId != null) {
+                val restored = pendingExternalPopularTags ?: uniquePopularTags
+                localPopularTags.clear()
+                localPopularTags.addAll(restored)
+                pendingExternalPopularTags = null
+            }
             draggingTagId = null
             dragStartIndex = -1
             dragOffset = Offset.Zero
@@ -1586,10 +1605,23 @@ private fun FavoritesSection(
 
     val uniqueFavorites = remember(favorites) { favorites.distinctBy { it.key } }
     val localFavorites = remember { mutableStateListOf<FavoriteItem>().apply { addAll(uniqueFavorites) } }
-    LaunchedEffect(uniqueFavorites, draggingKey) {
+    var pendingExternalFavorites by remember { mutableStateOf<List<FavoriteItem>?>(null) }
+    LaunchedEffect(uniqueFavorites) {
         if (draggingKey == null) {
             localFavorites.clear()
             localFavorites.addAll(uniqueFavorites)
+            pendingExternalFavorites = null
+        } else {
+            pendingExternalFavorites = uniqueFavorites
+        }
+    }
+    LaunchedEffect(draggingKey) {
+        if (draggingKey == null) {
+            pendingExternalFavorites?.let { pending ->
+                localFavorites.clear()
+                localFavorites.addAll(pending)
+                pendingExternalFavorites = null
+            }
         }
     }
 
@@ -1598,6 +1630,12 @@ private fun FavoritesSection(
     val currentSetReorderMode by rememberUpdatedState(setReorderMode)
     LaunchedEffect(isReorderMode) {
         if (!isReorderMode) {
+            if (draggingKey != null) {
+                val restored = pendingExternalFavorites ?: uniqueFavorites
+                localFavorites.clear()
+                localFavorites.addAll(restored)
+                pendingExternalFavorites = null
+            }
             draggingKey = null
             dragStartIndex = -1
             dragVerticalOffset = 0f

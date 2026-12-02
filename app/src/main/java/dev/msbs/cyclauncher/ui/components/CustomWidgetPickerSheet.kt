@@ -1,5 +1,6 @@
 package dev.msbs.cyclauncher.ui.components
 
+import dev.msbs.cyclauncher.coil.IconEpochManager
 import dev.msbs.cyclauncher.model.AppInfo
 import dev.msbs.cyclauncher.ui.theme.AccentColor
 import dev.msbs.cyclauncher.ui.theme.LocalAnimationsEnabled
@@ -13,6 +14,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -97,7 +100,11 @@ private fun AppWidgetProviderInfo.safeProfile(): UserHandle {
 
 private data class WidgetPreviewCacheKey(
     val provider: ComponentName,
-    val profile: UserHandle
+    val profile: UserHandle,
+    val uiModeNight: Int,
+    val densityDpi: Int,
+    val packageEpoch: Long,
+    val clearVersion: Long
 )
 
 private object WidgetPreviewBitmapCache {
@@ -109,6 +116,14 @@ private object WidgetPreviewBitmapCache {
     fun put(key: WidgetPreviewCacheKey, bitmap: ImageBitmap) {
         cache.put(key, bitmap)
     }
+
+    fun clear() {
+        cache.evictAll()
+    }
+}
+
+fun clearWidgetPreviewBitmapCache() {
+    WidgetPreviewBitmapCache.clear()
 }
 
 private fun Drawable.toSafeBitmap(maxDimensionPx: Int = 360): Bitmap? {
@@ -613,13 +628,26 @@ private fun SingleWidgetPreviewCard(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val pm = context.packageManager
     val density = LocalDensity.current
     val widgetInfo = widgetEntry.providerInfo
     val label = widgetEntry.label
 
-    val cacheKey = remember(widgetInfo) {
-        WidgetPreviewCacheKey(widgetInfo.provider, widgetInfo.safeProfile())
+    val uiModeNight = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+    val densityDpi = configuration.densityDpi
+    val packageEpoch = IconEpochManager.observeEpoch(widgetInfo.provider.packageName)
+    val clearVersion = IconEpochManager.observeGlobalClearVersion()
+
+    val cacheKey = remember(widgetInfo, uiModeNight, densityDpi, packageEpoch, clearVersion) {
+        WidgetPreviewCacheKey(
+            provider = widgetInfo.provider,
+            profile = widgetInfo.safeProfile(),
+            uiModeNight = uiModeNight,
+            densityDpi = densityDpi,
+            packageEpoch = packageEpoch,
+            clearVersion = clearVersion
+        )
     }
     val previewBitmap by produceState<ImageBitmap?>(
         initialValue = WidgetPreviewBitmapCache.get(cacheKey),

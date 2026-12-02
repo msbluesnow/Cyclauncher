@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicLong
 object IconEpochManager {
     private val packageEpochs = ConcurrentHashMap<String, Long>()
     private val composePackageStates = ConcurrentHashMap<String, MutableLongState>()
+    private val epochCounter = AtomicLong(0L)
     private val globalClearCounter = AtomicLong(0L)
     private val composeGlobalClearVersion = mutableLongStateOf(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -65,10 +66,13 @@ object IconEpochManager {
     }
 
     fun incrementEpoch(packageName: String): Long {
-        val next = packageEpochs.compute(packageName) { _, current -> (current ?: 0L) + 1L } ?: 1L
-        val state = composePackageStates.computeIfAbsent(packageName) { mutableLongStateOf(next) }
+        val next = epochCounter.incrementAndGet()
+        packageEpochs.compute(packageName) { _, current -> maxOf(current ?: 0L, next) }
+        val state = composePackageStates.computeIfAbsent(packageName) {
+            mutableLongStateOf(packageEpochs[packageName] ?: 0L)
+        }
         val updateSnapshot = Runnable {
-            state.longValue = packageEpochs[packageName] ?: next
+            state.longValue = packageEpochs[packageName] ?: 0L
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             updateSnapshot.run()

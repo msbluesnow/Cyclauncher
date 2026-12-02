@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.util.SizeF
 import android.view.MotionEvent
 import android.view.ViewGroup
+import android.widget.AdapterViewAnimator
 import android.widget.FrameLayout
 
 /**
@@ -63,7 +64,7 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
             val localX = x - child.left + group.scrollX
             val localY = y - child.top + group.scrollY
             if (localX >= 0f && localX < child.width && localY >= 0f && localY < child.height) {
-                if (child.canScrollVertically(-1) || child.canScrollVertically(1)) {
+                if (child is AdapterViewAnimator || child.canScrollVertically(-1) || child.canScrollVertically(1)) {
                     return true
                 }
                 if (child is ViewGroup && hasScrollableChildAt(child, localX, localY)) {

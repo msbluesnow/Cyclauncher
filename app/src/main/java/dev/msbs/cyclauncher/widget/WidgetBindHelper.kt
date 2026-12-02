@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -19,6 +20,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import kotlin.math.max
@@ -100,6 +102,12 @@ object WidgetBindHelper {
     }
 }
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /**
  * Remembers a stateful widget allocation, permission-binding, and configuration handler.
  *
@@ -123,14 +131,15 @@ fun <T> rememberWidgetBindHandler(
     val currentOptionsProvider by rememberUpdatedState(optionsProvider)
     val currentOnWidgetBound by rememberUpdatedState(onWidgetBound)
 
-    var pendingBindWidgetId by remember { mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
-    var pendingBindProvider by remember { mutableStateOf<AppWidgetProviderInfo?>(null) }
+    var pendingBindWidgetId by rememberSaveable { mutableIntStateOf(AppWidgetManager.INVALID_APPWIDGET_ID) }
+    var pendingBindProvider by rememberSaveable { mutableStateOf<AppWidgetProviderInfo?>(null) }
     var pendingBindTarget by remember { mutableStateOf<T?>(null) }
 
     DisposableEffect(host) {
         onDispose {
+            val isChangingConfig = context.findActivity()?.isChangingConfigurations == true
             val leakedId = pendingBindWidgetId
-            if (leakedId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            if (!isChangingConfig && leakedId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 pendingBindWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
                 pendingBindProvider = null
                 pendingBindTarget = null

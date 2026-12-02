@@ -1397,7 +1397,7 @@ private fun WidgetsSection(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 for ((index, config) in widgetConfigs.withIndex()) {
-                    key(config.id, appWidgetHost, widgetUnlockGeneration) {
+                    key(config.id) {
                         WidgetCard(
                             config = config,
                             canMoveUp = index > 0,

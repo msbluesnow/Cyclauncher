@@ -13,6 +13,7 @@ import dev.msbs.cyclauncher.ui.components.TagEditDialog
 import dev.msbs.cyclauncher.ui.components.TagSelectionDialog
 import dev.msbs.cyclauncher.ui.components.ScreenScrim
 import dev.msbs.cyclauncher.ui.components.TutorialOverlay
+import dev.msbs.cyclauncher.ui.components.clearWidgetPreviewBitmapCache
 import dev.msbs.cyclauncher.ui.screens.HighlightScreen
 import dev.msbs.cyclauncher.ui.screens.MainMenuScreen
 import dev.msbs.cyclauncher.ui.screens.SearchScreen
@@ -100,12 +101,16 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val REQUEST_CONFIGURE_WIDGET_BASE = 2000
         private const val REQUEST_CONFIGURE_WIDGET_MAX = 2999
+        private const val STATE_PENDING_WIDGET_CFG_CODES = "pending_widget_cfg_codes"
+        private const val STATE_PENDING_WIDGET_CFG_IDS = "pending_widget_cfg_ids"
+        private const val STATE_PENDING_WIDGET_CFG_RECONFIG = "pending_widget_cfg_reconfig"
     }
 
     private val overlayReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == "android.intent.action.OVERLAY_CHANGED") {
                 widgetUnlockGenerationState.intValue += 1
+                clearWidgetPreviewBitmapCache()
                 viewModel.invalidateAllIconCaches()
                 viewModel.refreshDynamicWallpaperColor(this@MainActivity, immediateFallback = true)
             }
@@ -178,6 +183,7 @@ class MainActivity : ComponentActivity() {
                 "android.intent.action.THEME_CHANGED",
                 "com.samsung.android.theme.SAMSUNG_THEME_CHANGED" -> {
                     widgetUnlockGenerationState.intValue += 1
+                    clearWidgetPreviewBitmapCache()
                     viewModel.invalidateAllIconCaches()
                     viewModel.refreshDynamicWallpaperColor(this@MainActivity, immediateFallback = true)
                 }
@@ -194,6 +200,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        savedInstanceState?.let { state ->
+            val codes = state.getIntArray(STATE_PENDING_WIDGET_CFG_CODES)
+            val ids = state.getIntArray(STATE_PENDING_WIDGET_CFG_IDS)
+            val reconfigFlags = state.getBooleanArray(STATE_PENDING_WIDGET_CFG_RECONFIG)
+            if (codes != null && ids != null) {
+                val count = minOf(codes.size, ids.size)
+                for (i in 0 until count) {
+                    val code = codes[i]
+                    val id = ids[i]
+                    configureRequestCodeToWidgetId[code] = id
+                    if (reconfigFlags != null && i < reconfigFlags.size && reconfigFlags[i]) {
+                        pendingWidgetReconfigureIds.add(id)
+                    }
+                }
+            }
+        }
 
         lastConfiguration = Configuration(resources.configuration)
         viewModel.onLocaleChangedIfNeeded(resources.configuration)
@@ -226,12 +249,15 @@ class MainActivity : ComponentActivity() {
             val handler = android.os.Handler(thread.looper)
             val callback = object : android.content.pm.LauncherApps.Callback() {
                 override fun onPackageAdded(packageName: String, user: android.os.UserHandle) {
+                    clearWidgetPreviewBitmapCache()
                     viewModel.onPackageAddedOrUpdated(packageName, user)
                 }
                 override fun onPackageChanged(packageName: String, user: android.os.UserHandle) {
+                    clearWidgetPreviewBitmapCache()
                     viewModel.onPackageAddedOrUpdated(packageName, user)
                 }
                 override fun onPackageRemoved(packageName: String, user: android.os.UserHandle) {
+                    clearWidgetPreviewBitmapCache()
                     viewModel.onPackageRemoved(packageName, user)
                 }
                 override fun onPackagesAvailable(packageNames: Array<out String>, user: android.os.UserHandle, replacing: Boolean) {
@@ -707,7 +733,21 @@ class MainActivity : ComponentActivity() {
 
     private val pendingWidgetConfigureCallbacks = mutableMapOf<Int, (Boolean) -> Unit>()
     private val configureRequestCodeToWidgetId = mutableMapOf<Int, Int>()
+    private val pendingWidgetReconfigureIds = mutableSetOf<Int>()
     private var nextConfigureRequestCode = REQUEST_CONFIGURE_WIDGET_BASE
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (configureRequestCodeToWidgetId.isNotEmpty()) {
+            val entries = configureRequestCodeToWidgetId.entries.toList()
+            outState.putIntArray(STATE_PENDING_WIDGET_CFG_CODES, IntArray(entries.size) { entries[it].key })
+            outState.putIntArray(STATE_PENDING_WIDGET_CFG_IDS, IntArray(entries.size) { entries[it].value })
+            outState.putBooleanArray(
+                STATE_PENDING_WIDGET_CFG_RECONFIG,
+                BooleanArray(entries.size) { entries[it].value in pendingWidgetReconfigureIds }
+            )
+        }
+    }
 
     private fun allocateConfigureRequestCode(): Int {
         val span = REQUEST_CONFIGURE_WIDGET_MAX - REQUEST_CONFIGURE_WIDGET_BASE + 1
@@ -729,6 +769,7 @@ class MainActivity : ComponentActivity() {
         val pending = pendingWidgetConfigureCallbacks.values.toList()
         pendingWidgetConfigureCallbacks.clear()
         configureRequestCodeToWidgetId.clear()
+        pendingWidgetReconfigureIds.clear()
         pending.forEach { callback ->
             try {
                 callback(false)
@@ -743,12 +784,16 @@ class MainActivity : ComponentActivity() {
         }
         // Clean up any stale entry for the same widgetId before registering a new one
         configureRequestCodeToWidgetId.entries.removeAll { it.value == widgetId }
+        pendingWidgetReconfigureIds.remove(widgetId)
         pendingWidgetConfigureCallbacks.remove(widgetId)?.let { stale ->
             try { stale(false) } catch (_: Exception) {}
         }
         val requestCode = allocateConfigureRequestCode()
         pendingWidgetConfigureCallbacks[widgetId] = callback
         configureRequestCodeToWidgetId[requestCode] = widgetId
+        if (isReconfigure) {
+            pendingWidgetReconfigureIds.add(widgetId)
+        }
         try {
             host.startAppWidgetConfigureActivityForResult(
                 this,
@@ -760,6 +805,7 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             configureRequestCodeToWidgetId.remove(requestCode)
             pendingWidgetConfigureCallbacks.remove(widgetId)
+            pendingWidgetReconfigureIds.remove(widgetId)
             callback(false)
         }
     }
@@ -771,8 +817,15 @@ class MainActivity : ComponentActivity() {
         if (requestCode in REQUEST_CONFIGURE_WIDGET_BASE..REQUEST_CONFIGURE_WIDGET_MAX) {
             val widgetId = configureRequestCodeToWidgetId.remove(requestCode)
             if (widgetId != null) {
+                val isReconfigure = pendingWidgetReconfigureIds.remove(widgetId)
                 val callback = pendingWidgetConfigureCallbacks.remove(widgetId)
-                callback?.invoke(resultCode == Activity.RESULT_OK)
+                if (callback != null) {
+                    callback.invoke(resultCode == Activity.RESULT_OK)
+                } else if (!isReconfigure) {
+                    try {
+                        appWidgetHost?.deleteAppWidgetId(widgetId)
+                    } catch (_: Exception) {}
+                }
             }
         }
     }
@@ -863,6 +916,7 @@ class MainActivity : ComponentActivity() {
             ActivityInfo.CONFIG_DENSITY or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ActivityInfo.CONFIG_ASSETS_PATHS else 0
         if (diff == -1 || (diff and iconCacheMask) != 0) {
+            clearWidgetPreviewBitmapCache()
             viewModel.invalidateAllIconCaches()
         }
 
@@ -877,7 +931,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         viewModel.setWidgetHostDeleter(null)
-        cancelPendingWidgetConfigurations()
+        if (!isChangingConfigurations) {
+            cancelPendingWidgetConfigurations()
+        }
         clearPendingProfileLaunch()
         hideStatusBarRetryRunnable?.let {
             window.decorView.removeCallbacks(it)

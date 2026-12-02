@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
@@ -77,8 +78,15 @@ class AppColorManager(context: Context) {
         "cached_colors_icon_pack_version",
         legacyPrefs.getLong("cached_colors_icon_pack_version", -1L)
     )
+    private val indexingDispatcher = Dispatchers.IO.limitedParallelism(3)
     private var indexingJob: Job? = null
+    @Volatile
+    private var indexingJobIsFullReindex: Boolean = false
+    @Volatile
+    private var indexingJobTargetVersion: Long = -1L
     private var indexingHasPrivateApps: Boolean = false
+    private val subsetJobs = mutableMapOf<Job, Boolean>()
+    private val fullReindexOverlay = mutableMapOf<String, AppColorBucket>()
     private val privateProfileKeys = mutableSetOf<String>()
 
     private val _appColors = MutableStateFlow<Map<String, AppColorBucket>>(loadCachedColors())
@@ -139,7 +147,13 @@ class AppColorManager(context: Context) {
         synchronized(stateLock) {
             indexingJob?.cancel()
             indexingJob = null
+            indexingJobIsFullReindex = false
+            indexingJobTargetVersion = -1L
             indexingHasPrivateApps = false
+            val subsetJobsToCancel = subsetJobs.keys.toList()
+            subsetJobs.clear()
+            subsetJobsToCancel.forEach { it.cancel() }
+            fullReindexOverlay.clear()
             privateProfileKeys.clear()
             migrateLegacyColorCacheIfNeeded()
             lastIndexedIconPackVersion = prefs.getLong("cached_colors_icon_pack_version", -1L)
@@ -165,8 +179,22 @@ class AppColorManager(context: Context) {
             if (indexingHasPrivateApps) {
                 indexingJob?.cancel()
                 indexingJob = null
+                indexingJobIsFullReindex = false
+                indexingJobTargetVersion = -1L
                 indexingHasPrivateApps = false
+                fullReindexOverlay.clear()
             }
+            val subsetJobsToCancel = mutableListOf<Job>()
+            val subsetIter = subsetJobs.entries.iterator()
+            while (subsetIter.hasNext()) {
+                val entry = subsetIter.next()
+                if (entry.value) {
+                    subsetJobsToCancel.add(entry.key)
+                    subsetIter.remove()
+                }
+            }
+            subsetJobsToCancel.forEach { it.cancel() }
+            fullReindexOverlay.keys.removeAll(::matchesSuffix)
             privateProfileKeys.removeAll(::matchesSuffix)
 
             val current = _appColors.value
@@ -226,77 +254,195 @@ class AppColorManager(context: Context) {
         val incomingPrivateKeys = apps.asSequence()
             .filter { it.profileType == ProfileType.PRIVATE }
             .mapTo(HashSet()) { it.componentKey }
+        val hasIncomingPrivate = incomingPrivateKeys.isNotEmpty()
         val jobToStart: Job
         synchronized(stateLock) {
-            indexingJob?.cancel()
             privateProfileKeys.addAll(incomingPrivateKeys)
-            indexingHasPrivateApps = incomingPrivateKeys.isNotEmpty()
-            val newJob = scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
-                val (isIconPackChanged, baseMap) = synchronized(stateLock) {
-                    val changed = iconPackVersion != lastIndexedIconPackVersion
-                    val map = if (changed) {
-                        mutableMapOf()
-                    } else {
-                        _appColors.value.toMutableMap()
-                    }
-                    changed to map
-                }
 
-                val activeKeys = apps.mapTo(HashSet(apps.size * 2)) { it.componentKey }
-                val staleRemoved = if (pruneMissing && !isIconPackChanged && apps.isNotEmpty()) {
-                    baseMap.keys.removeAll { it !in activeKeys }
-                } else {
-                    false
-                }
+            val preserveActiveFullReindex = !pruneMissing &&
+                indexingJob?.isActive == true &&
+                indexingJobIsFullReindex &&
+                indexingJobTargetVersion == iconPackVersion
 
-                val pm = appContext.packageManager
-                val newlyExtracted = mutableMapOf<String, AppColorBucket>()
-
-                val missingApps = apps.filter { !baseMap.containsKey(it.componentKey) }
-                if (missingApps.isNotEmpty()) {
-                    val indexingDispatcher = Dispatchers.IO.limitedParallelism(3)
-                    val chunks = missingApps.chunked(16)
-                    for (chunk in chunks) {
-                        if (!isActive) return@launch
-                        val chunkResults = coroutineScope {
-                            chunk.map { app ->
-                                async(indexingDispatcher) {
-                                    val drawable = resolveAppIcon(pm, app.componentKey, app.packageName, app.activityName, app.userHandle)
-                                    if (drawable != null) {
-                                        val bucket = AppColorExtractor.extractColorBucket(drawable)
-                                        Pair(app.componentKey, bucket)
-                                    } else null
-                                }
-                            }.awaitAll().filterNotNull()
+            if (preserveActiveFullReindex) {
+                // Keep the in-flight full re-index running; extract and merge this subset safely.
+                val mergeJob = scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
+                    val selfJob = coroutineContext[Job]
+                    try {
+                        val (existingMap, isVersionChanged) = synchronized(stateLock) {
+                            _appColors.value to (iconPackVersion != lastIndexedIconPackVersion)
                         }
-
-                        for ((compKey, bucket) in chunkResults) {
-                            baseMap[compKey] = bucket
-                            newlyExtracted[compKey] = bucket
-                        }
-                    }
-                }
-
-                synchronized(stateLock) {
-                    if (!isActive || indexingJob !== coroutineContext[Job]) return@launch
-                    privateProfileKeys.addAll(incomingPrivateKeys)
-                    if (newlyExtracted.isNotEmpty() || isIconPackChanged || staleRemoved) {
-                        val finalMap = if (!pruneMissing && !isIconPackChanged) {
-                            _appColors.value.toMutableMap().apply { putAll(newlyExtracted) }
+                        val preservedExisting = if (isVersionChanged) {
+                            emptyMap()
                         } else {
-                            baseMap
+                            apps.mapNotNull { app ->
+                                existingMap[app.componentKey]?.let { app.componentKey to it }
+                            }.toMap()
                         }
-                        lastIndexedIconPackVersion = iconPackVersion
-                        _appColors.value = finalMap
-                        saveCachedColors(finalMap, iconPackVersion)
+                        val missingApps = if (isVersionChanged) {
+                            apps
+                        } else {
+                            apps.filter { !existingMap.containsKey(it.componentKey) }
+                        }
+                        val newlyExtracted = extractMissingColors(missingApps)
+                        if (!isActive || (newlyExtracted.isEmpty() && preservedExisting.isEmpty())) return@launch
+
+                        synchronized(stateLock) {
+                            if (!isActive || (selfJob != null && !subsetJobs.containsKey(selfJob))) {
+                                return@launch
+                            }
+                            privateProfileKeys.addAll(incomingPrivateKeys)
+                            val subsetColors = if (preservedExisting.isEmpty()) {
+                                newlyExtracted
+                            } else {
+                                preservedExisting + newlyExtracted
+                            }
+                            val current = _appColors.value
+                            val merged = current.toMutableMap().apply { putAll(subsetColors) }
+                            val mapChanged = merged != current
+                            if (mapChanged) {
+                                _appColors.value = merged
+                            }
+                            if (indexingJob?.isActive == true &&
+                                indexingJobIsFullReindex &&
+                                indexingJobTargetVersion == iconPackVersion
+                            ) {
+                                fullReindexOverlay.putAll(subsetColors)
+                            }
+                            if (newlyExtracted.isNotEmpty() || mapChanged) {
+                                // Preserve lastIndexedIconPackVersion so a full re-index still completes version transitions.
+                                saveCachedColors(merged, lastIndexedIconPackVersion)
+                            }
+                        }
+                    } finally {
+                        synchronized(stateLock) {
+                            if (selfJob != null) {
+                                subsetJobs.remove(selfJob)
+                            }
+                        }
                     }
-                    indexingHasPrivateApps = false
                 }
+                if (!mergeJob.isCompleted) {
+                    subsetJobs[mergeJob] = hasIncomingPrivate
+                    mergeJob.invokeOnCompletion {
+                        synchronized(stateLock) {
+                            subsetJobs.remove(mergeJob)
+                        }
+                    }
+                }
+                jobToStart = mergeJob
+            } else {
+                indexingJob?.cancel()
+                if (pruneMissing || indexingJobTargetVersion != iconPackVersion) {
+                    val subsetJobsToCancel = subsetJobs.keys.toList()
+                    subsetJobs.clear()
+                    subsetJobsToCancel.forEach { it.cancel() }
+                    fullReindexOverlay.clear()
+                }
+                indexingHasPrivateApps = hasIncomingPrivate
+                indexingJobIsFullReindex = pruneMissing
+                indexingJobTargetVersion = iconPackVersion
+                val newJob = scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
+                    val selfJob = coroutineContext[Job]
+                    try {
+                        val (isIconPackChanged, baseMap) = synchronized(stateLock) {
+                            val changed = iconPackVersion != lastIndexedIconPackVersion
+                            val map = if (changed && pruneMissing) {
+                                mutableMapOf()
+                            } else {
+                                _appColors.value.toMutableMap()
+                            }
+                            changed to map
+                        }
+
+                        val activeKeys = apps.mapTo(HashSet(apps.size * 2)) { it.componentKey }
+                        val staleRemoved = if (pruneMissing && !isIconPackChanged && apps.isNotEmpty()) {
+                            baseMap.keys.removeAll { it !in activeKeys }
+                        } else {
+                            false
+                        }
+
+                        val missingApps = if (isIconPackChanged && !pruneMissing) {
+                            // Never wipe other profiles' cached colors during a subset call;
+                            // re-extract only the incoming subset for the new icon pack version.
+                            apps
+                        } else {
+                            apps.filter { !baseMap.containsKey(it.componentKey) }
+                        }
+
+                        val newlyExtracted = extractMissingColors(missingApps)
+                        if (!isActive) return@launch
+                        baseMap.putAll(newlyExtracted)
+
+                        synchronized(stateLock) {
+                            if (!isActive || indexingJob !== selfJob) return@launch
+                            privateProfileKeys.addAll(incomingPrivateKeys)
+                            if (newlyExtracted.isNotEmpty() || (isIconPackChanged && pruneMissing) || staleRemoved) {
+                                val finalMap = if (!pruneMissing) {
+                                    _appColors.value.toMutableMap().apply { putAll(newlyExtracted) }
+                                } else {
+                                    if (fullReindexOverlay.isNotEmpty()) {
+                                        for ((k, v) in fullReindexOverlay) {
+                                            if (!baseMap.containsKey(k)) {
+                                                baseMap[k] = v
+                                            }
+                                        }
+                                        fullReindexOverlay.clear()
+                                    }
+                                    baseMap
+                                }
+                                if (pruneMissing) {
+                                    lastIndexedIconPackVersion = iconPackVersion
+                                }
+                                _appColors.value = finalMap
+                                saveCachedColors(finalMap, lastIndexedIconPackVersion)
+                            } else if (pruneMissing) {
+                                fullReindexOverlay.clear()
+                            }
+                            indexingHasPrivateApps = false
+                        }
+                    } finally {
+                        synchronized(stateLock) {
+                            if (indexingJob === selfJob) {
+                                indexingJob = null
+                                indexingJobIsFullReindex = false
+                                indexingJobTargetVersion = -1L
+                                indexingHasPrivateApps = false
+                            }
+                        }
+                    }
+                }
+                indexingJob = newJob
+                jobToStart = newJob
             }
-            indexingJob = newJob
-            jobToStart = newJob
         }
         jobToStart.start()
+    }
+
+    private suspend fun extractMissingColors(missingApps: List<AppInfo>): Map<String, AppColorBucket> {
+        if (missingApps.isEmpty()) return emptyMap()
+        val pm = appContext.packageManager
+        val newlyExtracted = mutableMapOf<String, AppColorBucket>()
+        val chunks = missingApps.chunked(16)
+        for (chunk in chunks) {
+            if (!currentCoroutineContext().isActive) return newlyExtracted
+            val chunkResults = coroutineScope {
+                chunk.map { app ->
+                    async(indexingDispatcher) {
+                        val drawable = resolveAppIcon(pm, app.componentKey, app.packageName, app.activityName, app.userHandle)
+                        if (drawable != null) {
+                            val bucket = AppColorExtractor.extractColorBucket(drawable)
+                            Pair(app.componentKey, bucket)
+                        } else null
+                    }
+                }.awaitAll().filterNotNull()
+            }
+
+            for ((compKey, bucket) in chunkResults) {
+                newlyExtracted[compKey] = bucket
+            }
+        }
+        return newlyExtracted
     }
 
     private fun resolveAppIcon(
@@ -351,11 +497,9 @@ class AppColorManager(context: Context) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                try {
-                    pm.defaultActivityIcon
-                } catch (_: Throwable) {
-                    null
-                }
+                // Never fall back to pm.defaultActivityIcon so placeholder robot icons
+                // are not color-extracted or persisted into launcher_cache_prefs.
+                null
             }
         }
     }
@@ -364,7 +508,13 @@ class AppColorManager(context: Context) {
         synchronized(stateLock) {
             indexingJob?.cancel()
             indexingJob = null
+            indexingJobIsFullReindex = false
+            indexingJobTargetVersion = -1L
             indexingHasPrivateApps = false
+            val subsetJobsToCancel = subsetJobs.keys.toList()
+            subsetJobs.clear()
+            subsetJobsToCancel.forEach { it.cancel() }
+            fullReindexOverlay.clear()
             privateProfileKeys.clear()
             lastIndexedIconPackVersion = -1L
             _appColors.value = emptyMap()

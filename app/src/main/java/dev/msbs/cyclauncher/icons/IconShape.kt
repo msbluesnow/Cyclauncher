@@ -1,5 +1,6 @@
 package dev.msbs.cyclauncher.icons
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Matrix
 import android.graphics.Path
@@ -11,6 +12,7 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.core.graphics.PathParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -111,7 +113,13 @@ object IconShapeHelper {
         try {
             val jsonStr = Settings.Secure.getString(cr, "theme_customization_overlay_packages")
             if (!jsonStr.isNullOrBlank()) {
-                shapeName = jsonStr.lowercase()
+                val json = JSONObject(jsonStr)
+                if (!json.isNull("android.theme.customization.adaptive_icon_shape")) {
+                    val overlayShape = json.optString("android.theme.customization.adaptive_icon_shape", "")
+                    if (overlayShape.isNotBlank()) {
+                        shapeName = overlayShape.lowercase()
+                    }
+                }
             }
         } catch (_: Exception) {}
 
@@ -128,6 +136,10 @@ object IconShapeHelper {
             }
         }
 
+        if (shapeName.isBlank()) {
+            resolveSystemConfigIconMask(context)?.let { return it }
+        }
+
         return when {
             shapeName.contains("circle") || shapeName.contains("circular") ->
                 Path().apply { addCircle(50f, 50f, 50f, Path.Direction.CW) }
@@ -142,6 +154,33 @@ object IconShapeHelper {
             else ->
                 // Default: Squircle (modern Android standard)
                 parseOrFallback("M 50 0 C 80 0 100 20 100 50 C 100 80 80 100 50 100 C 20 100 0 80 0 50 C 0 20 20 0 50 0 Z", 30f)
+        }
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun resolveSystemConfigIconMask(context: Context): Path? {
+        return try {
+            val res = context.resources
+            val maskResId = res.getIdentifier("config_icon_mask", "string", "android")
+            if (maskResId == 0) return null
+            val maskData = res.getString(maskResId).trim()
+            if (maskData.isBlank()) return null
+            val parsed = PathParser.createPathFromPathData(maskData)
+            if (parsed.isEmpty) return null
+            val bounds = RectF()
+            @Suppress("DEPRECATION")
+            parsed.computeBounds(bounds, true)
+            if (!bounds.width().isFinite() || !bounds.height().isFinite() ||
+                bounds.width() <= 0f || bounds.height() <= 0f
+            ) {
+                return null
+            }
+            val matrix = Matrix().apply {
+                setRectToRect(bounds, RectF(0f, 0f, 100f, 100f), Matrix.ScaleToFit.CENTER)
+            }
+            Path(parsed).apply { transform(matrix) }
+        } catch (_: Exception) {
+            null
         }
     }
 
