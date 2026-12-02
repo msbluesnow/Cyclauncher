@@ -3,6 +3,7 @@ package dev.msbs.cyclauncher
 import dev.msbs.cyclauncher.data.AppActionsManager
 import dev.msbs.cyclauncher.data.AppColorManager
 import dev.msbs.cyclauncher.model.AppColorBucket
+import dev.msbs.cyclauncher.utils.LocaleUtils
 import dev.msbs.cyclauncher.utils.getSafeStorageContext
 import dev.msbs.cyclauncher.utils.isUserUnlockedSafe
 import dev.msbs.cyclauncher.data.AutoTagsPreview
@@ -18,6 +19,7 @@ import dev.msbs.cyclauncher.ui.theme.AccentColor
 import dev.msbs.cyclauncher.ui.theme.PopupTheme
 import dev.msbs.cyclauncher.ui.theme.PrimaryTextColor
 
+import android.annotation.SuppressLint
 import android.app.Application
 import android.app.WallpaperColors
 import android.appwidget.AppWidgetManager
@@ -37,8 +39,10 @@ import android.os.UserManager
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.ui.text.style.TextAlign
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
@@ -115,6 +119,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val prefs: SharedPreferences by lazy {
         safeContext.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
     }
+    private val cachePrefs: SharedPreferences by lazy {
+        safeContext.getSharedPreferences("launcher_cache_prefs", Context.MODE_PRIVATE)
+    }
     private val prefsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "LauncherPrefsThread").apply { isDaemon = true }
     }
@@ -139,18 +146,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /**
      * Flushes all queued preferences and storage writes synchronously to disk before process exit/relaunch.
      */
+    @SuppressLint("ApplySharedPref")
     fun flushPendingPersistence() {
         if (!isCleared && !prefsExecutor.isShutdown) {
             try {
                 val future = prefsExecutor.submit {
-                    try { prefs.edit().commit() } catch (_: Exception) {}
+                    try { prefs.edit(commit = true) {} } catch (_: Exception) {}
+                    if (safeContext.isUserUnlockedSafe()) {
+                        try { cachePrefs.edit(commit = true) {} } catch (_: Exception) {}
+                    }
                 }
                 future.get(2L, java.util.concurrent.TimeUnit.SECONDS)
             } catch (_: Exception) {
-                try { prefs.edit().commit() } catch (_: Exception) {}
+                try { prefs.edit(commit = true) {} } catch (_: Exception) {}
+                if (safeContext.isUserUnlockedSafe()) {
+                    try { cachePrefs.edit(commit = true) {} } catch (_: Exception) {}
+                }
             }
         } else {
-            try { prefs.edit().commit() } catch (_: Exception) {}
+            try { prefs.edit(commit = true) {} } catch (_: Exception) {}
+            if (safeContext.isUserUnlockedSafe()) {
+                try { cachePrefs.edit(commit = true) {} } catch (_: Exception) {}
+            }
         }
         actionsManager.flushPendingWrites()
         appColorManager.flushPendingWrites()
@@ -297,20 +314,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _privateSpaceUser = MutableStateFlow<UserHandle?>(null)
     val privateSpaceUser: StateFlow<UserHandle?> = _privateSpaceUser
 
+    private val _pendingLanguageChange = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val pendingLanguageChange: SharedFlow<String> = _pendingLanguageChange.asSharedFlow()
+
+    private val _widgetLockStateVersion = MutableStateFlow(0)
+    val widgetLockStateVersion: StateFlow<Int> = _widgetLockStateVersion.asStateFlow()
+
+    private fun bumpWidgetLockStateVersion() {
+        _widgetLockStateVersion.update { it + 1 }
+    }
+
     private var iconPackLoadJob: Job? = null
+    private var unlockJob: Job? = null
+    @Volatile
+    private var isUnlockIconPackLoading: Boolean = false
     private val wallpaperRefreshLock = Any()
     private var wallpaperRefreshJob: Job? = null
     private var wallpaperRefreshRetryingJob: Job? = null
     @Volatile
+    private var wallpaperRefreshPendingRetry: Boolean = false
+    @Volatile
+    private var wallpaperRefreshPendingImmediateFallback: Boolean = false
+    @Volatile
     private var hasResolvedWallpaperColors: Boolean = false
+    @Volatile
+    private var hasSettledWallpaperTheme: Boolean = false
     private var prewarmJob: Job? = null
     private var privateLoadJob: Job? = null
     private val workLoadJobs = mutableMapOf<UserHandle, Job>()
     private val profileJobsLock = Any()
+    @Volatile
+    private var profileStateGeneration: Long = 0L
 
     @Volatile
     private var widgetHostDeleter: ((Int) -> Unit)? = null
-    private val widgetProviderMap = java.util.concurrent.ConcurrentHashMap<Int, Pair<String, UserHandle>>()
+    private val widgetProviderMap = java.util.concurrent.ConcurrentHashMap<Int, Pair<String, Long>>()
+    private val profileSerialCache = java.util.concurrent.ConcurrentHashMap<UserHandle, Long>()
+    @Volatile
+    private var cachedHasLockedSecondaryProfile: Boolean = false
+    @Volatile
+    private var activeUnlockedProfileSerials: Set<Long> = emptySet()
+    @Volatile
+    private var hasKnownPrivateSpace: Boolean = false
 
     @Volatile
     private var lastLoadedLocale: String? = null
@@ -319,11 +364,143 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         widgetHostDeleter = deleter
     }
 
-    fun trackWidgetProvider(widgetId: Int, info: AppWidgetProviderInfo?) {
-        if (info == null) return
-        val pkg = info.provider?.packageName ?: return
+    private fun getProfileSerial(user: UserHandle): Long {
+        if (user == Process.myUserHandle()) return -1L
+        profileSerialCache[user]?.let { return it }
+        val serial = try {
+            val um = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
+            um?.getSerialNumberForUser(user) ?: -1L
+        } catch (_: Throwable) {
+            -1L
+        }
+        if (serial >= 0L) {
+            profileSerialCache[user] = serial
+        }
+        return serial
+    }
+
+    private fun isProfileUnlocked(userManager: UserManager?, profile: UserHandle): Boolean {
+        if (userManager == null) return true
+        return try {
+            userManager.isUserUnlocked(profile)
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun isProfileLockedOrQuiet(userManager: UserManager?, profile: UserHandle): Boolean {
+        if (userManager == null) return false
+        val isQuiet = try { userManager.isQuietModeEnabled(profile) } catch (_: Throwable) { false }
+        val isUnlocked = isProfileUnlocked(userManager, profile)
+        return isQuiet || !isUnlocked
+    }
+
+    private fun markKnownPrivateSpaceIfNeeded() {
+        if (Build.VERSION.SDK_INT < 35) return
+        if (!hasKnownPrivateSpace) {
+            hasKnownPrivateSpace = true
+            bumpWidgetLockStateVersion()
+        }
+        if (!safeContext.isUserUnlockedSafe()) return
+        if (isCleared || prefsExecutor.isShutdown) return
+        try {
+            prefsExecutor.execute {
+                if (!safeContext.isUserUnlockedSafe()) return@execute
+                try {
+                    if (!cachePrefs.getBoolean("has_known_private_space", false)) {
+                        cachePrefs.edit { putBoolean("has_known_private_space", true) }
+                    }
+                } catch (_: Exception) {}
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    private fun loadWidgetProviderMapFromCache() {
+        try {
+            val savedKnownPrivate = cachePrefs.getBoolean("has_known_private_space", false)
+            if (savedKnownPrivate && !hasKnownPrivateSpace) {
+                hasKnownPrivateSpace = true
+                bumpWidgetLockStateVersion()
+            }
+            val raw = cachePrefs.getString("widget_provider_map", null) ?: return
+            val json = JSONObject(raw)
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val widgetId = key.toIntOrNull() ?: continue
+                val value = json.optString(key, "")
+                val sep = value.lastIndexOf('|')
+                if (sep > 0 && sep < value.length - 1) {
+                    val pkg = value.substring(0, sep)
+                    val serial = value.substring(sep + 1).toLongOrNull() ?: continue
+                    if (pkg.isNotEmpty()) {
+                        widgetProviderMap[widgetId] = pkg to serial
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun persistWidgetProviderMap() {
+        if (!safeContext.isUserUnlockedSafe()) return
+        if (isCleared || prefsExecutor.isShutdown) return
+        val snapshot = widgetProviderMap.entries.map { it.key to it.value }
+        try {
+            prefsExecutor.execute {
+                if (!safeContext.isUserUnlockedSafe()) return@execute
+                try {
+                    val json = JSONObject()
+                    for ((id, entry) in snapshot) {
+                        json.put(id.toString(), "${entry.first}|${entry.second}")
+                    }
+                    cachePrefs.edit { putString("widget_provider_map", json.toString()) }
+                } catch (_: Exception) {}
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {}
+    }
+
+    private fun trackWidgetProviderInternal(widgetId: Int, info: AppWidgetProviderInfo?, persist: Boolean): Boolean {
+        if (info == null) return false
+        val pkg = info.provider?.packageName ?: return false
         val profile = try { info.profile } catch (_: Throwable) { null } ?: Process.myUserHandle()
-        widgetProviderMap[widgetId] = pkg to profile
+        val serial = getProfileSerial(profile)
+        val newEntry = pkg to serial
+        val prev = widgetProviderMap.put(widgetId, newEntry)
+        val changed = prev != newEntry
+        if (changed && persist) {
+            persistWidgetProviderMap()
+        }
+        return changed
+    }
+
+    fun trackWidgetProvider(widgetId: Int, info: AppWidgetProviderInfo?) {
+        trackWidgetProviderInternal(widgetId, info, persist = true)
+    }
+
+    /**
+     * Safe to call on the Main Thread / during Compose composition (zero secondary-profile Binder IPC).
+     * Returns true when a widget's provider may currently be unavailable because the user or its profile is locked.
+     */
+    fun isWidgetPotentiallyLocked(widgetId: Int): Boolean {
+        if (!safeContext.isUserUnlockedSafe()) return true
+        val tracked = widgetProviderMap[widgetId]
+        if (tracked != null) {
+            val serial = tracked.second
+            if (serial >= 0L) {
+                if (serial !in activeUnlockedProfileSerials) return true
+                val privateUser = _privateSpaceUser.value
+                if (privateUser != null && _isPrivateSpaceLocked.value && profileSerialCache[privateUser] == serial) {
+                    return true
+                }
+                return false
+            }
+            return false
+        }
+        val privateSpacePotentiallyLocked =
+            Build.VERSION.SDK_INT >= 35 &&
+                (_privateSpaceUser.value != null || hasKnownPrivateSpace) &&
+                _isPrivateSpaceLocked.value
+        return cachedHasLockedSecondaryProfile || privateSpacePotentiallyLocked
     }
 
     fun onLocaleChangedIfNeeded(config: Configuration) {
@@ -378,26 +555,61 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             if (userUnlockedHandled) return
             userUnlockedHandled = true
         }
+        synchronized(profileJobsLock) {
+            loadAppsJob?.cancel()
+            loadAppsJob = null
+        }
         iconPackLoadJob?.cancel()
-        iconPackLoadJob = viewModelScope.launch(Dispatchers.IO) {
-            application.getSafeStorageContext()
-            actionsManager.reloadFromPrefs()
-            appColorManager.reloadFromPrefs()
-            withContext(Dispatchers.Main) {
-                reloadSettingsInternal(reloadIconPack = false)
-                refreshDynamicWallpaperColor(application, allowRetry = true)
-            }
-            val savedIconPack = prefs.safeGetString("icon_pack_package", null)?.takeIf { it.isNotBlank() }
-            _selectedIconPack.value = savedIconPack
-            _systemIconPackPackage.value = IconPackManager.getSystemIconPackPackage(safeContext)
-            _installedIconPacks.value = IconPackManager.getInstalledIconPacks(safeContext)
-            IconPackManager.loadIconPack(safeContext, savedIconPack, forceReload = true)
+        iconPackLoadJob = null
+        unlockJob?.cancel()
+        unlockJob = viewModelScope.launch(Dispatchers.IO) {
+            var completed = false
             try {
-                val imageLoader = coil3.SingletonImageLoader.get(application)
-                imageLoader.memoryCache?.clear()
-            } catch (_: Exception) {}
-            _iconPackVersion.value = _iconPackVersion.value + 1L
-            refreshApps(force = true)
+                application.getSafeStorageContext()
+                loadWidgetProviderMapFromCache()
+                bumpWidgetLockStateVersion()
+                actionsManager.reloadFromPrefs()
+                appColorManager.reloadFromPrefs()
+                val migratedLang = LocaleUtils.getPersistedLanguageCode(safeContext)
+                if (migratedLang.isNotBlank()) {
+                    val currentLang = try {
+                        getApplication<Application>().resources.configuration.locales[0]?.language
+                    } catch (_: Throwable) {
+                        Locale.getDefault().language
+                    }
+                    val targetLang = Locale.forLanguageTag(migratedLang).language
+                    if (targetLang.isNotBlank() && !targetLang.equals(currentLang, ignoreCase = true)) {
+                        _pendingLanguageChange.tryEmit(migratedLang)
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    reloadSettingsInternal(reloadIconPack = false)
+                    refreshDynamicWallpaperColor(application, allowRetry = true)
+                }
+                isUnlockIconPackLoading = true
+                try {
+                    val savedIconPack = prefs.safeGetString("icon_pack_package", null)?.takeIf { it.isNotBlank() }
+                    _selectedIconPack.value = savedIconPack
+                    _systemIconPackPackage.value = IconPackManager.getSystemIconPackPackage(safeContext)
+                    _installedIconPacks.value = IconPackManager.getInstalledIconPacks(safeContext)
+                    IconPackManager.loadIconPack(safeContext, savedIconPack, forceReload = true)
+                    try {
+                        val imageLoader = coil3.SingletonImageLoader.get(application)
+                        imageLoader.memoryCache?.clear()
+                    } catch (_: Exception) {}
+                    _iconPackVersion.value = _iconPackVersion.value + 1L
+                } finally {
+                    isUnlockIconPackLoading = false
+                }
+                refreshApps(force = true)
+                completed = true
+            } finally {
+                if (!completed) {
+                    synchronized(unlockLock) {
+                        userUnlockedHandled = false
+                    }
+                }
+            }
         }
     }
 
@@ -427,55 +639,113 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         } catch (_: Throwable) {}
     }
 
+    private fun evictPrivateProfileData(user: UserHandle, userManager: UserManager?) {
+        val serial = profileSerialCache[user] ?: try {
+            userManager?.getSerialNumberForUser(user) ?: -1L
+        } catch (_: Throwable) {
+            -1L
+        }
+        val suffixes = mutableListOf(user.hashCode().toString())
+        if (serial >= 0L) {
+            suffixes.add(serial.toString())
+        }
+        appColorManager.removeProfileKeys(suffixes)
+        try {
+            val imageLoader = coil3.SingletonImageLoader.get(getApplication())
+            dev.msbs.cyclauncher.coil.AppIconFetcher.evictProfileIcons(imageLoader, suffixes)
+        } catch (_: Exception) {}
+    }
+
+    private suspend fun reloadIconPackForSecondaryProfileChange() {
+        val selectedPack = _selectedIconPack.value
+        if (selectedPack == null && IconPackManager.activePackageName == null) return
+        val genBefore = IconPackManager.packGeneration
+        IconPackManager.loadIconPack(safeContext, selectedPack, forceReload = true)
+        if (IconPackManager.packGeneration != genBefore) {
+            try {
+                val imageLoader = coil3.SingletonImageLoader.get(getApplication())
+                imageLoader.memoryCache?.clear()
+            } catch (_: Exception) {}
+            _iconPackVersion.value = _iconPackVersion.value + 1L
+        }
+    }
+
+    fun onProfileAddedOrRemoved() {
+        synchronized(profileJobsLock) {
+            profileStateGeneration += 1L
+            privateLoadJob?.cancel()
+            privateLoadJob = null
+            workLoadJobs.values.forEach { it.cancel() }
+            workLoadJobs.clear()
+        }
+        invalidateWidgetGroupsCache()
+        refreshApps(force = true)
+    }
+
     fun onProfileAvailabilityChanged(user: UserHandle, isAvailable: Boolean, forceState: Boolean = false) {
         val profileType = ProfileType.fromUserHandle(safeContext, user)
         val userManager = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
         val effectiveAvailable = if (forceState) {
             isAvailable
         } else if (userManager != null) {
-            try {
-                !userManager.isQuietModeEnabled(user)
-            } catch (_: Throwable) {
-                isAvailable
-            }
+            !isProfileLockedOrQuiet(userManager, user)
         } else {
             isAvailable
         }
 
         if (profileType == ProfileType.PRIVATE) {
+            markKnownPrivateSpaceIfNeeded()
+            val prevLocked = _isPrivateSpaceLocked.value
             _privateSpaceUser.value = user
             _isPrivateSpaceLocked.value = !effectiveAvailable
             if (!effectiveAvailable) {
                 prewarmJob?.cancel()
                 synchronized(profileJobsLock) {
+                    profileStateGeneration += 1L
+                    loadAppsJob?.cancel()
+                    loadAppsJob = null
                     privateLoadJob?.cancel()
                     privateLoadJob = null
                 }
+                cachedHasLockedSecondaryProfile = true
+                profileSerialCache[user]?.let { serial ->
+                    activeUnlockedProfileSerials = activeUnlockedProfileSerials - serial
+                }
+                bumpWidgetLockStateVersion()
                 synchronized(cacheLock) {
                     privateAppsCache = emptyList()
                 }
                 updateCombinedApps()
                 invalidateWidgetGroupsCache()
-                try {
-                    val imageLoader = coil3.SingletonImageLoader.get(getApplication())
-                    val serial = try { userManager?.getSerialNumberForUser(user) ?: -1L } catch (_: Exception) { -1L }
-                    val suffixes = mutableListOf(user.hashCode().toString())
-                    if (serial >= 0L) {
-                        suffixes.add(serial.toString())
-                    }
-                    dev.msbs.cyclauncher.coil.AppIconFetcher.evictProfileIcons(imageLoader, suffixes)
-                } catch (_: Exception) {}
+                evictPrivateProfileData(user, userManager)
             } else {
+                if (prevLocked) {
+                    bumpWidgetLockStateVersion()
+                }
+                val eventGen: Long
+                val jobToStart: Job
                 synchronized(profileJobsLock) {
+                    profileStateGeneration += 1L
+                    eventGen = profileStateGeneration
                     privateLoadJob?.cancel()
-                    privateLoadJob = viewModelScope.launch(Dispatchers.IO) {
+                    val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                        if (!isActive || _isPrivateSpaceLocked.value || profileStateGeneration != eventGen) return@launch
+                        reloadIconPackForSecondaryProfileChange()
+                        if (!isActive || _isPrivateSpaceLocked.value || profileStateGeneration != eventGen) return@launch
                         val loaded = loadAppsForProfile(user, ProfileType.PRIVATE)
-                        if (!isActive || _isPrivateSpaceLocked.value) return@launch
+                        if (!isActive || _isPrivateSpaceLocked.value || profileStateGeneration != eventGen ||
+                            isProfileLockedOrQuiet(userManager, user)
+                        ) {
+                            return@launch
+                        }
                         synchronized(cacheLock) {
                             privateAppsCache = loaded
                         }
+                        refreshSecondaryProfileLockCache(userManager)
                         updateCombinedApps()
                         invalidateWidgetGroupsCache()
+                        refreshWidgetProviderMap()
+                        bumpWidgetLockStateVersion()
                         val keysToPrewarm = loaded.map { it.componentKey }
                         prewarmIcons(keysToPrewarm)
                         appColorManager.indexApps(
@@ -485,31 +755,54 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             pruneMissing = false
                         )
                     }
+                    privateLoadJob = job
+                    jobToStart = job
                 }
+                jobToStart.start()
             }
         } else if (profileType == ProfileType.WORK) {
             if (!effectiveAvailable) {
                 synchronized(profileJobsLock) {
+                    profileStateGeneration += 1L
+                    loadAppsJob?.cancel()
+                    loadAppsJob = null
                     workLoadJobs.remove(user)?.cancel()
                 }
+                cachedHasLockedSecondaryProfile = true
+                profileSerialCache[user]?.let { serial ->
+                    activeUnlockedProfileSerials = activeUnlockedProfileSerials - serial
+                }
+                bumpWidgetLockStateVersion()
                 synchronized(cacheLock) {
                     workAppsCache.remove(user)
                 }
                 updateCombinedApps()
                 invalidateWidgetGroupsCache()
             } else {
+                val eventGen: Long
+                val jobToStart: Job
                 synchronized(profileJobsLock) {
+                    profileStateGeneration += 1L
+                    eventGen = profileStateGeneration
                     workLoadJobs[user]?.cancel()
-                    workLoadJobs[user] = viewModelScope.launch(Dispatchers.IO) {
+                    val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                        if (!isActive || profileStateGeneration != eventGen) return@launch
+                        reloadIconPackForSecondaryProfileChange()
+                        if (!isActive || profileStateGeneration != eventGen) return@launch
                         val loaded = loadAppsForProfile(user, ProfileType.WORK)
-                        if (!isActive) return@launch
-                        val stillQuiet = try { userManager?.isQuietModeEnabled(user) == true } catch (_: Throwable) { false }
-                        if (stillQuiet) return@launch
+                        if (!isActive || profileStateGeneration != eventGen ||
+                            isProfileLockedOrQuiet(userManager, user)
+                        ) {
+                            return@launch
+                        }
                         synchronized(cacheLock) {
                             workAppsCache[user] = loaded
                         }
+                        refreshSecondaryProfileLockCache(userManager)
                         updateCombinedApps()
                         invalidateWidgetGroupsCache()
+                        refreshWidgetProviderMap()
+                        bumpWidgetLockStateVersion()
                         appColorManager.indexApps(
                             scope = viewModelScope,
                             apps = loaded,
@@ -517,7 +810,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                             pruneMissing = false
                         )
                     }
+                    workLoadJobs[user] = job
+                    jobToStart = job
                 }
+                jobToStart.start()
             }
         }
     }
@@ -526,21 +822,83 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val userManager = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager ?: return@launch
-                val privateUser = _privateSpaceUser.value
-                if (privateUser != null) {
-                    val isQuiet = userManager.isQuietModeEnabled(privateUser)
-                    if (isQuiet != _isPrivateSpaceLocked.value) {
-                        onProfileAvailabilityChanged(privateUser, isAvailable = !isQuiet)
-                        onStateChanged?.invoke()
+                val myUser = Process.myUserHandle()
+                val profiles = try { userManager.userProfiles } catch (_: Throwable) { emptyList() }
+                refreshSecondaryProfileLockCache(userManager)
+
+                var stateChanged = false
+
+                // 1. Inspect Private Space state (added, removed, locked, or unlocked)
+                val foundPrivateHandle = profiles.firstOrNull {
+                    it != myUser && ProfileType.fromUserHandle(safeContext, it) == ProfileType.PRIVATE
+                }
+                val prevPrivateUser = _privateSpaceUser.value
+                if (prevPrivateUser != null && foundPrivateHandle == null) {
+                    synchronized(profileJobsLock) {
+                        profileStateGeneration += 1L
+                        loadAppsJob?.cancel()
+                        loadAppsJob = null
+                        privateLoadJob?.cancel()
+                        privateLoadJob = null
                     }
-                } else if (Build.VERSION.SDK_INT >= 35) {
-                    val profiles = userManager.userProfiles
-                    val privateHandle = profiles.firstOrNull { ProfileType.fromUserHandle(safeContext, it) == ProfileType.PRIVATE }
-                    if (privateHandle != null) {
-                        val isQuiet = userManager.isQuietModeEnabled(privateHandle)
-                        onProfileAvailabilityChanged(privateHandle, isAvailable = !isQuiet)
-                        onStateChanged?.invoke()
+                    val wasUnlocked = !_isPrivateSpaceLocked.value
+                    _privateSpaceUser.value = null
+                    _isPrivateSpaceLocked.value = true
+                    if (wasUnlocked) {
+                        bumpWidgetLockStateVersion()
                     }
+                    synchronized(cacheLock) {
+                        privateAppsCache = emptyList()
+                    }
+                    updateCombinedApps()
+                    invalidateWidgetGroupsCache()
+                    evictPrivateProfileData(prevPrivateUser, userManager)
+                    stateChanged = true
+                } else if (foundPrivateHandle != null) {
+                    markKnownPrivateSpaceIfNeeded()
+                    val isLocked = isProfileLockedOrQuiet(userManager, foundPrivateHandle)
+                    if (prevPrivateUser != foundPrivateHandle || isLocked != _isPrivateSpaceLocked.value) {
+                        onProfileAvailabilityChanged(foundPrivateHandle, isAvailable = !isLocked)
+                        stateChanged = true
+                    }
+                }
+
+                // 2. Inspect Work Profiles (added, removed, quiet/locked, or unlocked)
+                val currentWorkProfiles = profiles.filter {
+                    it != myUser && ProfileType.fromUserHandle(safeContext, it) == ProfileType.WORK
+                }.toSet()
+                val cachedWorkUsers = synchronized(cacheLock) { workAppsCache.keys.toSet() }
+                val removedWorkUsers = cachedWorkUsers - currentWorkProfiles
+                if (removedWorkUsers.isNotEmpty()) {
+                    synchronized(profileJobsLock) {
+                        profileStateGeneration += 1L
+                        for (removed in removedWorkUsers) {
+                            workLoadJobs.remove(removed)?.cancel()
+                        }
+                    }
+                    synchronized(cacheLock) {
+                        for (removed in removedWorkUsers) {
+                            workAppsCache.remove(removed)
+                        }
+                    }
+                    updateCombinedApps()
+                    invalidateWidgetGroupsCache()
+                    stateChanged = true
+                }
+                for (workUser in currentWorkProfiles) {
+                    val isLocked = isProfileLockedOrQuiet(userManager, workUser)
+                    val isLoaded = workUser in cachedWorkUsers
+                    if (isLocked && isLoaded) {
+                        onProfileAvailabilityChanged(workUser, isAvailable = false)
+                        stateChanged = true
+                    } else if (!isLocked && !isLoaded) {
+                        onProfileAvailabilityChanged(workUser, isAvailable = true)
+                        stateChanged = true
+                    }
+                }
+
+                if (stateChanged) {
+                    onStateChanged?.invoke()
                 }
             } catch (_: Throwable) {}
         }
@@ -831,6 +1189,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (current.removeAll { it.id == widgetId }) {
             _highlightWidgets.value = current
             saveHighlightWidgets(current)
+            if (widgetProviderMap.remove(widgetId) != null) {
+                persistWidgetProviderMap()
+            }
         }
     }
 
@@ -908,9 +1269,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setSearchWidget(isLeft: Boolean, widgetId: Int?) {
         val current = _searchWidgetsConfig.value
+        val previousId = if (isLeft) current.leftWidgetId else current.rightWidgetId
         val updated = if (isLeft) current.copy(leftWidgetId = widgetId) else current.copy(rightWidgetId = widgetId)
         _searchWidgetsConfig.value = updated
         saveSearchWidgetsConfig(updated)
+        if (previousId != null && previousId != widgetId && widgetProviderMap.remove(previousId) != null) {
+            persistWidgetProviderMap()
+        }
     }
 
     fun updateSearchWidgetSplitRatio(ratio: Float) {
@@ -977,7 +1342,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         updateLayout: Boolean = false,
         transform: (SideDualWidgetConfig) -> SideDualWidgetConfig
     ) {
-        val updated = transform(configFlow.value)
+        val previous = configFlow.value
+        val updated = transform(previous)
         configFlow.value = updated
         if (updatePrimaryId) {
             primaryIdFlow.value = updated.topWidgetId ?: updated.bottomWidgetId
@@ -986,6 +1352,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             layoutFlow.value = updated.layout
         }
         saveSideDualWidgetConfig(prefix, legacyIdKey, updated)
+        if (updatePrimaryId) {
+            val newIds = setOfNotNull(updated.topWidgetId, updated.bottomWidgetId)
+            var mapChanged = false
+            listOfNotNull(previous.topWidgetId, previous.bottomWidgetId).forEach { oldId ->
+                if (oldId !in newIds && widgetProviderMap.remove(oldId) != null) {
+                    mapChanged = true
+                }
+            }
+            if (mapChanged) {
+                persistWidgetProviderMap()
+            }
+        }
     }
 
     private fun SideDualWidgetConfig.withAssignedSlot(isTop: Boolean, widgetId: Int?): SideDualWidgetConfig =
@@ -1226,6 +1604,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val tutorialStep: StateFlow<Int> = _tutorialStep
 
     init {
+        loadWidgetProviderMapFromCache()
         reloadSettingsInternal(reloadIconPack = false)
 
         val isTutorialCompleted = prefs.safeGetBoolean("is_tutorial_completed", false)
@@ -1316,6 +1695,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showTagsArea.value = prefs.safeGetBoolean("show_tags_area", true)
         _showHistoryArea.value = prefs.safeGetBoolean("show_history_area", true)
         _showKeepAndroidOpenDays.value = prefs.safeGetBoolean("show_keep_android_open_days", true)
+        if (prefs.safeGetBoolean("is_tutorial_completed", false)) {
+            _showTutorial.value = false
+        }
 
         val savedSearchMethod = prefs.safeGetString("search_method", SearchMethod.SIDE_ALPHABET.name) ?: SearchMethod.SIDE_ALPHABET.name
         val initialMethod = try { SearchMethod.valueOf(savedSearchMethod) } catch (e: Exception) { SearchMethod.SIDE_ALPHABET }
@@ -1566,70 +1948,102 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshDynamicWallpaperColor(
         context: Context,
         cachedColors: WallpaperColors? = null,
-        allowRetry: Boolean = false
+        allowRetry: Boolean = false,
+        immediateFallback: Boolean = false
     ) {
         val appContext = context.applicationContext ?: getApplication<Application>()
+        val jobToStart: Job
         synchronized(wallpaperRefreshLock) {
-            val wasRetrying = wallpaperRefreshRetryingJob?.isActive == true
+            val wasRetrying = wallpaperRefreshPendingRetry || wallpaperRefreshRetryingJob?.isActive == true
             val shouldRetry = allowRetry ||
-                (cachedColors == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && (!hasResolvedWallpaperColors || wasRetrying))
+                (cachedColors == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && (!hasSettledWallpaperTheme || wasRetrying))
+            val effectiveImmediateFallback = immediateFallback || wallpaperRefreshPendingImmediateFallback
 
             wallpaperRefreshJob?.cancel()
-            wallpaperRefreshJob = viewModelScope.launch(Dispatchers.IO) {
+            wallpaperRefreshPendingRetry = shouldRetry
+            wallpaperRefreshPendingImmediateFallback = effectiveImmediateFallback
+            val newJob = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                 val thisJob = coroutineContext[Job]
+                fun isStillCurrent(): Boolean =
+                    isActive && synchronized(wallpaperRefreshLock) { wallpaperRefreshJob === thisJob }
+
+                fun applyThemeAndConsumeFallback(theme: AccentColor.Companion.WallpaperTheme) {
+                    synchronized(wallpaperRefreshLock) {
+                        if (wallpaperRefreshJob === thisJob) {
+                            wallpaperRefreshPendingImmediateFallback = false
+                        }
+                    }
+                    applyResolvedWallpaperTheme(theme)
+                }
+
                 try {
                     val initialTheme = AccentColor.resolveWallpaperTheme(appContext, cachedColors)
+                    if (!isStillCurrent()) return@launch
                     val isUnlockedNow = appContext.isUserUnlockedSafe()
                     if (initialTheme.hasWallpaperColors) {
                         if (isUnlockedNow) {
                             hasResolvedWallpaperColors = true
+                            hasSettledWallpaperTheme = true
                         }
-                        applyResolvedWallpaperTheme(initialTheme)
+                        applyThemeAndConsumeFallback(initialTheme)
                         return@launch
                     }
 
                     if (!isUnlockedNow || !shouldRetry) {
-                        if (isUnlockedNow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        if (isUnlockedNow) {
                             AccentColor.commitSettledWallpaperTheme(appContext, initialTheme)
+                            hasSettledWallpaperTheme = true
                         }
-                        applyResolvedWallpaperTheme(initialTheme)
+                        applyThemeAndConsumeFallback(initialTheme)
                         return@launch
                     }
 
                     synchronized(wallpaperRefreshLock) {
+                        if (wallpaperRefreshJob !== thisJob) return@launch
                         wallpaperRefreshRetryingJob = thisJob
                     }
 
-                    if (AccentColor.loadPersistedWallpaperTheme(appContext) == null) {
-                        applyResolvedWallpaperTheme(initialTheme)
+                    if (effectiveImmediateFallback || AccentColor.loadPersistedWallpaperTheme(appContext) == null) {
+                        applyThemeAndConsumeFallback(initialTheme)
                     }
 
                     var latestTheme = initialTheme
                     for (waitMs in longArrayOf(500L, 1200L, 2500L)) {
                         delay(waitMs)
+                        if (!isStillCurrent()) return@launch
                         latestTheme = AccentColor.resolveWallpaperTheme(appContext, null)
+                        if (!isStillCurrent()) return@launch
                         if (latestTheme.hasWallpaperColors) {
                             if (appContext.isUserUnlockedSafe()) {
                                 hasResolvedWallpaperColors = true
+                                hasSettledWallpaperTheme = true
                             }
-                            applyResolvedWallpaperTheme(latestTheme)
+                            applyThemeAndConsumeFallback(latestTheme)
                             return@launch
                         }
                     }
 
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && appContext.isUserUnlockedSafe()) {
+                    if (!isStillCurrent()) return@launch
+                    if (appContext.isUserUnlockedSafe()) {
                         AccentColor.commitSettledWallpaperTheme(appContext, latestTheme)
+                        hasSettledWallpaperTheme = true
                     }
-                    applyResolvedWallpaperTheme(latestTheme)
+                    applyThemeAndConsumeFallback(latestTheme)
                 } finally {
                     synchronized(wallpaperRefreshLock) {
                         if (wallpaperRefreshRetryingJob === thisJob) {
                             wallpaperRefreshRetryingJob = null
                         }
+                        if (wallpaperRefreshJob === thisJob) {
+                            wallpaperRefreshPendingRetry = false
+                        }
                     }
                 }
             }
+            wallpaperRefreshJob = newJob
+            jobToStart = newJob
         }
+        jobToStart.start()
     }
 
     fun setPrimaryTextColor(color: PrimaryTextColor) {
@@ -1681,7 +2095,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             } catch (_: Exception) {}
             _iconPackVersion.value = _iconPackVersion.value + 1L
             val currentApps = _apps.value
-            if (currentApps.isNotEmpty()) {
+            if (currentApps.isNotEmpty() && safeContext.isUserUnlockedSafe()) {
                 appColorManager.indexApps(viewModelScope, currentApps, computeIconPackColorVersion(newPackage))
             }
         }
@@ -1689,13 +2103,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun reloadInstalledIconPacks() {
         viewModelScope.launch(Dispatchers.IO) {
+            val activeBefore = _selectedIconPack.value
             _systemIconPackPackage.value = IconPackManager.getSystemIconPackPackage(safeContext)
             val packs = IconPackManager.getInstalledIconPacks(safeContext)
             _installedIconPacks.value = packs
-            val active = _selectedIconPack.value
-            if (active != null && packs.none { it.packageName == active }) {
+            if (safeContext.isUserUnlockedSafe() &&
+                activeBefore != null &&
+                _selectedIconPack.value == activeBefore &&
+                packs.none { it.packageName == activeBefore } &&
+                safeContext.packageManager.getPackageInfoCompat(activeBefore) == null
+            ) {
                 withContext(Dispatchers.Main) {
-                    setIconPack(null)
+                    if (_selectedIconPack.value == activeBefore) {
+                        setIconPack(null)
+                    }
                 }
             }
         }
@@ -2040,7 +2461,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun applyTagsBackup() {
         _tagsBackupPreview.value?.let { preview ->
-            actionsManager.applyTagsBackup(preview, apps.value)
+            actionsManager.applyTagsBackup(preview, apps.value) { restoredLang ->
+                _pendingLanguageChange.tryEmit(restoredLang)
+            }
             reloadSettings()
             refreshDynamicWallpaperColor(safeContext)
             _tagsBackupPreview.value = null
@@ -2219,6 +2642,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun refreshWidgetProviderMap() {
         if (!safeContext.isUserUnlockedSafe()) return
         try {
+            refreshSecondaryProfileLockCache()
             val manager = AppWidgetManager.getInstance(safeContext) ?: return
             val allIds = buildList {
                 _highlightWidgets.value.forEach { add(it.id) }
@@ -2230,26 +2654,64 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 _sideAlphabetWidgetsConfig.value.bottomWidgetId?.let { add(it) }
             }
             val activeIdSet = allIds.toHashSet()
-            widgetProviderMap.keys.removeAll { it !in activeIdSet }
+            var mapChanged = widgetProviderMap.keys.removeAll { it !in activeIdSet }
             for (id in allIds) {
                 val info = try { manager.getAppWidgetInfo(id) } catch (_: Exception) { null }
-                if (info != null) {
-                    trackWidgetProvider(id, info)
+                if (info != null && trackWidgetProviderInternal(id, info, persist = false)) {
+                    mapChanged = true
                 }
+            }
+            if (mapChanged) {
+                persistWidgetProviderMap()
+                bumpWidgetLockStateVersion()
             }
         } catch (_: Throwable) {}
     }
 
-    private fun hasAnyLockedSecondaryProfile(): Boolean {
-        val um = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
+    private fun refreshSecondaryProfileLockCache(
+        userManager: UserManager? = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
+    ): Boolean {
+        val um = userManager ?: run {
+            val changed = cachedHasLockedSecondaryProfile || activeUnlockedProfileSerials.isNotEmpty()
+            cachedHasLockedSecondaryProfile = false
+            activeUnlockedProfileSerials = emptySet()
+            if (changed) {
+                bumpWidgetLockStateVersion()
+            }
+            return false
+        }
         val myUser = Process.myUserHandle()
         return try {
-            um.userProfiles.any { profile ->
-                profile != myUser && try { um.isQuietModeEnabled(profile) } catch (_: Throwable) { false }
+            val profiles = um.userProfiles
+            val unlockedSerials = HashSet<Long>()
+            var anyLocked = false
+            for (profile in profiles) {
+                if (profile == myUser) continue
+                val serial = try { um.getSerialNumberForUser(profile) } catch (_: Throwable) { -1L }
+                if (serial >= 0L) {
+                    profileSerialCache[profile] = serial
+                }
+                val isLocked = isProfileLockedOrQuiet(um, profile)
+                if (isLocked) {
+                    anyLocked = true
+                } else if (serial >= 0L) {
+                    unlockedSerials.add(serial)
+                }
             }
+            val changed = cachedHasLockedSecondaryProfile != anyLocked || activeUnlockedProfileSerials != unlockedSerials
+            activeUnlockedProfileSerials = unlockedSerials
+            cachedHasLockedSecondaryProfile = anyLocked
+            if (changed) {
+                bumpWidgetLockStateVersion()
+            }
+            anyLocked
         } catch (_: Throwable) {
-            false
+            cachedHasLockedSecondaryProfile
         }
+    }
+
+    private fun hasAnyLockedSecondaryProfile(): Boolean {
+        return refreshSecondaryProfileLockCache()
     }
 
     private fun cleanupOrphanedWidgetsForPackage(packageName: String, user: UserHandle) {
@@ -2257,7 +2719,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val manager = AppWidgetManager.getInstance(safeContext) ?: return@launch
-                val anyLockedSecondary = hasAnyLockedSecondaryProfile()
+                val targetSerial = getProfileSerial(user)
 
                 fun shouldPurgeWidgetId(id: Int): Boolean {
                     val info = try { manager.getAppWidgetInfo(id) } catch (_: Exception) { null }
@@ -2268,64 +2730,97 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     }
                     val tracked = widgetProviderMap[id]
                     if (tracked != null) {
-                        return tracked.first == packageName && tracked.second == user
+                        return tracked.first == packageName && tracked.second == targetSerial
                     }
-                    // If no secondary profile is locked and user is unlocked, null provider info means dead/uninstalled widget
-                    return !anyLockedSecondary
+                    return false
                 }
-
-                val deleteIds = mutableListOf<Int>()
 
                 val highlightToRemove = _highlightWidgets.value.map { it.id }.filter(::shouldPurgeWidgetId)
-                if (highlightToRemove.isNotEmpty()) {
-                    highlightToRemove.forEach { id ->
-                        removeHighlightWidget(id)
-                        deleteIds.add(id)
-                    }
-                }
-
                 val searchCfg = _searchWidgetsConfig.value
-                searchCfg.leftWidgetId?.takeIf(::shouldPurgeWidgetId)?.let { id ->
-                    removeSearchWidget(true)
-                    deleteIds.add(id)
-                }
-                searchCfg.rightWidgetId?.takeIf(::shouldPurgeWidgetId)?.let { id ->
-                    removeSearchWidget(false)
-                    deleteIds.add(id)
-                }
+                val purgeSearchLeft = searchCfg.leftWidgetId?.takeIf(::shouldPurgeWidgetId)
+                val purgeSearchRight = searchCfg.rightWidgetId?.takeIf(::shouldPurgeWidgetId)
 
                 val sideSearchCfg = _sideSearchWidgetsConfig.value
                 val purgeSideSearchBottom = sideSearchCfg.bottomWidgetId?.takeIf(::shouldPurgeWidgetId)
                 val purgeSideSearchTop = sideSearchCfg.topWidgetId?.takeIf(::shouldPurgeWidgetId)
-                if (purgeSideSearchBottom != null) {
-                    removeSideSearchWidget(false)
-                    deleteIds.add(purgeSideSearchBottom)
-                }
-                if (purgeSideSearchTop != null) {
-                    removeSideSearchWidget(true)
-                    deleteIds.add(purgeSideSearchTop)
-                }
 
                 val sideAlphaCfg = _sideAlphabetWidgetsConfig.value
                 val purgeSideAlphaBottom = sideAlphaCfg.bottomWidgetId?.takeIf(::shouldPurgeWidgetId)
                 val purgeSideAlphaTop = sideAlphaCfg.topWidgetId?.takeIf(::shouldPurgeWidgetId)
-                if (purgeSideAlphaBottom != null) {
-                    removeSideAlphabetWidget(false)
-                    deleteIds.add(purgeSideAlphaBottom)
-                }
-                if (purgeSideAlphaTop != null) {
-                    removeSideAlphabetWidget(true)
-                    deleteIds.add(purgeSideAlphaTop)
-                }
+
+                val deleteIds = buildList {
+                    addAll(highlightToRemove)
+                    purgeSearchLeft?.let { add(it) }
+                    purgeSearchRight?.let { add(it) }
+                    purgeSideSearchBottom?.let { add(it) }
+                    purgeSideSearchTop?.let { add(it) }
+                    purgeSideAlphaBottom?.let { add(it) }
+                    purgeSideAlphaTop?.let { add(it) }
+                }.distinct()
 
                 if (deleteIds.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        highlightToRemove.forEach { id -> removeHighlightWidget(id) }
+                        if (purgeSearchLeft != null && _searchWidgetsConfig.value.leftWidgetId == purgeSearchLeft) {
+                            removeSearchWidget(true)
+                        }
+                        if (purgeSearchRight != null && _searchWidgetsConfig.value.rightWidgetId == purgeSearchRight) {
+                            removeSearchWidget(false)
+                        }
+                        if (purgeSideSearchBottom != null && _sideSearchWidgetsConfig.value.bottomWidgetId == purgeSideSearchBottom) {
+                            removeSideSearchWidget(false)
+                        }
+                        if (purgeSideSearchTop != null && _sideSearchWidgetsConfig.value.topWidgetId == purgeSideSearchTop) {
+                            removeSideSearchWidget(true)
+                        }
+                        if (purgeSideAlphaBottom != null && _sideAlphabetWidgetsConfig.value.bottomWidgetId == purgeSideAlphaBottom) {
+                            removeSideAlphabetWidget(false)
+                        }
+                        if (purgeSideAlphaTop != null && _sideAlphabetWidgetsConfig.value.topWidgetId == purgeSideAlphaTop) {
+                            removeSideAlphabetWidget(true)
+                        }
+                    }
+
                     val deleter = widgetHostDeleter
-                    for (id in deleteIds.distinct()) {
-                        widgetProviderMap.remove(id)
+                    var mapChanged = false
+                    for (id in deleteIds) {
+                        if (widgetProviderMap.remove(id) != null) {
+                            mapChanged = true
+                        }
                         try { deleter?.invoke(id) } catch (_: Exception) {}
+                    }
+                    if (mapChanged) {
+                        persistWidgetProviderMap()
                     }
                 }
             } catch (_: Throwable) {}
+        }
+    }
+
+    private fun isPackagePresentInOtherProfile(packageName: String, removedUser: UserHandle): Boolean {
+        val inCache = synchronized(cacheLock) {
+            val myUser = Process.myUserHandle()
+            (removedUser != myUser && personalAppsCache.any { it.packageName == packageName }) ||
+                workAppsCache.any { (u, list) -> u != removedUser && list.any { it.packageName == packageName } } ||
+                (_privateSpaceUser.value != removedUser && privateAppsCache.any { it.packageName == packageName })
+        }
+        if (inCache) return true
+        return try {
+            val um = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
+            val launcherApps = safeContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            if (um != null && launcherApps != null) {
+                um.userProfiles.any { profile ->
+                    profile != removedUser && try {
+                        launcherApps.getActivityList(packageName, profile).isNotEmpty()
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
         }
     }
 
@@ -2333,20 +2828,42 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         invalidateIconCache(packageName)
         invalidateWidgetGroupsCache()
         cleanupOrphanedWidgetsForPackage(packageName, user)
-        if (packageName == IconPackManager.activePackageName) {
-            IconPackManager.onPackageRemoved(packageName)
-            _selectedIconPack.value = null
-            editPrefs { remove("icon_pack_package") }
-            appColorManager.invalidateCache()
-            _iconPackVersion.value = _iconPackVersion.value + 1L
+        val isPersonalUser = user == Process.myUserHandle()
+        val isActiveIconPack = packageName == IconPackManager.activePackageName || packageName == _selectedIconPack.value
+        if (isActiveIconPack) {
+            if (isPersonalUser) {
+                IconPackManager.onPackageRemoved(packageName)
+                if (_selectedIconPack.value == packageName) {
+                    _selectedIconPack.value = null
+                    editPrefs { remove("icon_pack_package") }
+                }
+                appColorManager.invalidateCache()
+                _iconPackVersion.value = _iconPackVersion.value + 1L
+            } else {
+                viewModelScope.launch(Dispatchers.IO) {
+                    if (safeContext.packageManager.getPackageInfoCompat(packageName) == null) {
+                        IconPackManager.onPackageRemoved(packageName)
+                        if (_selectedIconPack.value == packageName) {
+                            _selectedIconPack.value = null
+                            editPrefs { remove("icon_pack_package") }
+                        }
+                        appColorManager.invalidateCache()
+                        _iconPackVersion.value = _iconPackVersion.value + 1L
+                    }
+                }
+            }
         } else {
-            IconPackManager.onAppRemoved(packageName)
+            viewModelScope.launch(Dispatchers.IO) {
+                if (!isPackagePresentInOtherProfile(packageName, user)) {
+                    IconPackManager.onAppRemoved(packageName)
+                }
+            }
         }
         actionsManager.onPackageRemoved(packageName, user)
-        if (user != Process.myUserHandle()) {
+        if (!isPersonalUser) {
             val um = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
-            val isQuiet = try { um?.isQuietModeEnabled(user) ?: false } catch (_: Throwable) { false }
-            onProfileAvailabilityChanged(user, isAvailable = !isQuiet)
+            val isLocked = isProfileLockedOrQuiet(um, user)
+            onProfileAvailabilityChanged(user, isAvailable = !isLocked)
             return
         }
         scheduleDebouncedPackageRefresh()
@@ -2357,8 +2874,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         invalidateWidgetGroupsCache()
         if (user != Process.myUserHandle()) {
             val um = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
-            val isQuiet = try { um?.isQuietModeEnabled(user) ?: false } catch (_: Throwable) { false }
-            onProfileAvailabilityChanged(user, isAvailable = !isQuiet)
+            val isLocked = isProfileLockedOrQuiet(um, user)
+            onProfileAvailabilityChanged(user, isAvailable = !isLocked)
             return
         }
         scheduleDebouncedPackageRefresh(packageName)
@@ -2368,18 +2885,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         dev.msbs.cyclauncher.coil.IconEpochManager.clear()
         dev.msbs.cyclauncher.icons.IconShapeHelper.invalidateCache()
         appColorManager.invalidateCache()
-        viewModelScope.launch(Dispatchers.IO) {
+        iconPackLoadJob?.cancel()
+        iconPackLoadJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 dev.msbs.cyclauncher.icons.IconShapeHelper.preload(safeContext)
             } catch (_: Exception) {}
+            _systemIconPackPackage.value = IconPackManager.getSystemIconPackPackage(safeContext)
+            IconPackManager.loadIconPack(safeContext, _selectedIconPack.value, forceReload = true)
+            try {
+                val imageLoader = coil3.SingletonImageLoader.get(getApplication())
+                imageLoader.memoryCache?.clear()
+            } catch (_: Exception) {}
+            _iconPackVersion.value = _iconPackVersion.value + 1L
+            reloadInstalledIconPacks()
+            loadInstalledApps()
         }
-        try {
-            val imageLoader = coil3.SingletonImageLoader.get(getApplication())
-            imageLoader.memoryCache?.clear()
-        } catch (_: Exception) {}
-        _iconPackVersion.value = _iconPackVersion.value + 1L
-        reloadInstalledIconPacks()
-        loadInstalledApps()
     }
 
     private fun invalidateIconCache(packageName: String) {
@@ -2418,7 +2938,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _apps.value = combined
     }
 
-    private fun loadAppsForProfile(profile: UserHandle, profileType: ProfileType): List<AppInfo> {
+    private fun loadAppsForProfile(
+        profile: UserHandle,
+        profileType: ProfileType,
+        protectedSerialSuffixes: Set<String> = emptySet()
+    ): List<AppInfo> {
         val launcherApps = safeContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return emptyList()
         val userManager = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
         val myUser = Process.myUserHandle()
@@ -2428,10 +2952,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val userSerialNumber = if (profile == myUser) {
             -1L
         } else {
-            try { userManager?.getSerialNumberForUser(profile) ?: -1L } catch (_: Throwable) { -1L }
+            val serial = try { userManager?.getSerialNumberForUser(profile) ?: -1L } catch (_: Throwable) { -1L }
+            if (serial >= 0L) {
+                profileSerialCache[profile] = serial
+            }
+            serial
         }
-        if (profile != myUser && userSerialNumber >= 0L) {
-            actionsManager.migrateProfileKeys("#${profile.hashCode()}", "#$userSerialNumber")
+        if (profile != myUser && userSerialNumber >= 0L && safeContext.isUserUnlockedSafe() && !actionsManager.isProfileKeyMigrationDone()) {
+            val resolvedProtected = if (protectedSerialSuffixes.isNotEmpty()) {
+                protectedSerialSuffixes
+            } else {
+                try {
+                    userManager?.userProfiles?.mapNotNull { other ->
+                        if (other == myUser) null
+                        else {
+                            val s = try { userManager.getSerialNumberForUser(other) } catch (_: Throwable) { -1L }
+                            if (s >= 0L) "#$s" else null
+                        }
+                    }?.toSet() ?: emptySet()
+                } catch (_: Throwable) {
+                    emptySet()
+                }
+            }
+            actionsManager.migrateProfileKeys("#${profile.hashCode()}", "#$userSerialNumber", resolvedProtected)
         }
 
         try {
@@ -2490,171 +3033,250 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun loadInstalledApps() {
-        loadAppsJob?.cancel()
-        loadAppsJob = viewModelScope.launch(Dispatchers.IO) {
-            val context = safeContext
-            lastLoadedLocale = try {
-                getApplication<Application>().resources.configuration.locales.toLanguageTags()
-            } catch (_: Throwable) {
-                Locale.getDefault().toLanguageTag()
-            }
-            val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
-            val myUser = Process.myUserHandle()
-            val profiles = try { userManager?.userProfiles ?: listOf(myUser) } catch (_: Throwable) { listOf(myUser) }
+        val loadGen: Long
+        val jobToStart: Job
+        synchronized(profileJobsLock) {
+            loadAppsJob?.cancel()
+            privateLoadJob?.cancel()
+            privateLoadJob = null
+            workLoadJobs.values.forEach { it.cancel() }
+            workLoadJobs.clear()
+            loadGen = profileStateGeneration
+            val newJob = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                val context = safeContext
+                val startedUnlocked = context.isUserUnlockedSafe()
+                lastLoadedLocale = try {
+                    getApplication<Application>().resources.configuration.locales.toLanguageTags()
+                } catch (_: Throwable) {
+                    Locale.getDefault().toLanguageTag()
+                }
+                val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
+                val myUser = Process.myUserHandle()
+                val profiles = try { userManager?.userProfiles ?: listOf(myUser) } catch (_: Throwable) { listOf(myUser) }
 
-            dev.msbs.cyclauncher.coil.AppIconFetcher.updateUserProfiles(profiles, userManager)
+                dev.msbs.cyclauncher.coil.AppIconFetcher.updateUserProfiles(profiles, userManager)
 
-            var foundPrivateUser: UserHandle? = null
-            var privateLocked = true
+                val protectedSerialSuffixes = HashSet<String>()
+                for (profile in profiles) {
+                    if (profile == myUser) continue
+                    val serial = try { userManager?.getSerialNumberForUser(profile) ?: -1L } catch (_: Throwable) { -1L }
+                    if (serial >= 0L) {
+                        profileSerialCache[profile] = serial
+                        protectedSerialSuffixes.add("#$serial")
+                    }
+                }
 
-            val newPersonalApps = loadAppsForProfile(myUser, ProfileType.PERSONAL).toMutableList()
+                var foundPrivateUser: UserHandle? = null
+                var privateLocked = true
 
-            // Fallback for personal apps if launcherApps was empty
-            if (newPersonalApps.isEmpty()) {
-                val pm = context.packageManager
-                val packageInfoMap = pm.getInstalledPackagesCompat().associateBy { it.packageName }
-                val mainIntent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
-                val resolvedInfos = pm.queryIntentActivities(mainIntent, 0)
-                    .distinctBy { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
+                val newPersonalApps = loadAppsForProfile(myUser, ProfileType.PERSONAL).toMutableList()
+                if (!isActive || profileStateGeneration != loadGen) return@launch
 
-                for (info in resolvedInfos) {
-                    val pkgName = info.activityInfo.packageName
-                    val actName = info.activityInfo.name
-                    val label = try { info.loadLabel(pm).toString().trim().ifEmpty { pkgName } } catch (_: Exception) { pkgName }
-                    val firstSymbol = extractFirstSymbol(label)
-                    val pInfo = packageInfoMap[pkgName] ?: pm.getPackageInfoCompat(pkgName)
-                    val firstInstall = pInfo?.firstInstallTime ?: 0L
-                    val lastUpdate = pInfo?.lastUpdateTime ?: 0L
-                    newPersonalApps.add(
-                        AppInfo(
-                            label = label,
-                            packageName = pkgName,
-                            activityName = actName,
-                            iconKey = "$pkgName/$actName",
-                            searchChar = mapToSearchChar(firstSymbol, actionsManager.customCharMappings.value),
-                            userHandle = myUser,
-                            userSerialNumber = -1L,
-                            profileType = ProfileType.PERSONAL,
-                            firstInstallTime = firstInstall,
-                            lastUpdateTime = lastUpdate,
-                            firstSymbol = firstSymbol
+                // Fallback for personal apps if launcherApps was empty
+                if (newPersonalApps.isEmpty()) {
+                    val pm = context.packageManager
+                    val packageInfoMap = pm.getInstalledPackagesCompat().associateBy { it.packageName }
+                    val mainIntent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+                    val resolvedInfos = pm.queryIntentActivities(mainIntent, 0)
+                        .distinctBy { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
+
+                    for (info in resolvedInfos) {
+                        val pkgName = info.activityInfo.packageName
+                        val actName = info.activityInfo.name
+                        val label = try { info.loadLabel(pm).toString().trim().ifEmpty { pkgName } } catch (_: Exception) { pkgName }
+                        val firstSymbol = extractFirstSymbol(label)
+                        val pInfo = packageInfoMap[pkgName] ?: pm.getPackageInfoCompat(pkgName)
+                        val firstInstall = pInfo?.firstInstallTime ?: 0L
+                        val lastUpdate = pInfo?.lastUpdateTime ?: 0L
+                        newPersonalApps.add(
+                            AppInfo(
+                                label = label,
+                                packageName = pkgName,
+                                activityName = actName,
+                                iconKey = "$pkgName/$actName",
+                                searchChar = mapToSearchChar(firstSymbol, actionsManager.customCharMappings.value),
+                                userHandle = myUser,
+                                userSerialNumber = -1L,
+                                profileType = ProfileType.PERSONAL,
+                                firstInstallTime = firstInstall,
+                                lastUpdateTime = lastUpdate,
+                                firstSymbol = firstSymbol
+                            )
                         )
-                    )
-                }
-            }
-
-            val newWorkAppsMap = mutableMapOf<UserHandle, List<AppInfo>>()
-            var newPrivateApps = emptyList<AppInfo>()
-
-            for (profile in profiles) {
-                if (profile == myUser) continue
-                val profileType = ProfileType.fromUserHandle(context, profile)
-                val isQuiet = try { userManager?.isQuietModeEnabled(profile) ?: false } catch (_: Throwable) { false }
-
-                if (profileType == ProfileType.PRIVATE) {
-                    foundPrivateUser = profile
-                    privateLocked = isQuiet
-                    if (!isQuiet) {
-                        newPrivateApps = loadAppsForProfile(profile, ProfileType.PRIVATE)
-                    }
-                } else if (profileType == ProfileType.WORK) {
-                    if (!isQuiet) {
-                        newWorkAppsMap[profile] = loadAppsForProfile(profile, ProfileType.WORK)
                     }
                 }
-            }
 
-            synchronized(cacheLock) {
-                personalAppsCache = newPersonalApps
-                workAppsCache.clear()
-                workAppsCache.putAll(newWorkAppsMap)
-                privateAppsCache = newPrivateApps
-            }
+                val newWorkAppsMap = mutableMapOf<UserHandle, List<AppInfo>>()
+                var newPrivateApps = emptyList<AppInfo>()
 
-            _privateSpaceUser.value = foundPrivateUser
-            _isPrivateSpaceLocked.value = privateLocked
+                for (profile in profiles) {
+                    if (!isActive || profileStateGeneration != loadGen) return@launch
+                    if (profile == myUser) continue
+                    val serial = profileSerialCache[profile] ?: -1L
+                    if (startedUnlocked && context.isUserUnlockedSafe() && serial >= 0L && !actionsManager.isProfileKeyMigrationDone()) {
+                        actionsManager.migrateProfileKeys("#${profile.hashCode()}", "#$serial", protectedSerialSuffixes)
+                    }
+                    val profileType = ProfileType.fromUserHandle(context, profile)
+                    val isLocked = isProfileLockedOrQuiet(userManager, profile)
 
-            updateCombinedApps()
-            invalidateWidgetGroupsCache()
-            refreshWidgetProviderMap()
-
-            val keysToPrewarm = (actionsManager.favorites.value + actionsManager.history.value).distinct()
-            prewarmIcons(keysToPrewarm)
-
-            // Wait for any in-flight icon pack parse before indexing colors so stock icons
-            // are never committed under the icon pack's version hash (SEAM-07)
-            val pendingIconPackJob = iconPackLoadJob
-            if (pendingIconPackJob != null && pendingIconPackJob !== coroutineContext[Job]) {
-                try { pendingIconPackJob.join() } catch (_: Throwable) {}
-            }
-            val currentAppsSnapshot = _apps.value
-            if (currentAppsSnapshot.isNotEmpty() && safeContext.isUserUnlockedSafe()) {
-                appColorManager.indexApps(
-                    viewModelScope,
-                    currentAppsSnapshot,
-                    computeIconPackColorVersion(_selectedIconPack.value)
-                )
-            }
-
-            // Skip update-time diffing and DE writes during Direct Boot (when only ~5 Direct Boot apps are visible)
-            if (safeContext.isUserUnlockedSafe()) {
-                // In the background without blocking app list presentation, track update timestamps
-                launch(Dispatchers.IO) {
-                    val personalSnapshot = synchronized(cacheLock) { personalAppsCache }
-                    val prevUpdateTimes = actionsManager.loadAppUpdateTimes()
-                    val isFirstTimeTracking = prevUpdateTimes.isEmpty()
-                    val currentUpdateTimes = mutableMapOf<String, Long>()
-                    val newlyInstalledOrUpdated = mutableListOf<Pair<String, Long>>()
-
-                    for (app in personalSnapshot) {
-                        val pkgName = app.packageName
-                        if (!currentUpdateTimes.containsKey(pkgName)) {
-                            val updateTime = app.lastUpdateTime
-                            if (updateTime > 0L) {
-                                currentUpdateTimes[pkgName] = updateTime
-                            }
+                    if (profileType == ProfileType.PRIVATE) {
+                        foundPrivateUser = profile
+                        markKnownPrivateSpaceIfNeeded()
+                        privateLocked = isLocked
+                        if (!isLocked) {
+                            newPrivateApps = loadAppsForProfile(profile, ProfileType.PRIVATE, protectedSerialSuffixes)
+                        }
+                    } else if (profileType == ProfileType.WORK) {
+                        if (!isLocked) {
+                            newWorkAppsMap[profile] = loadAppsForProfile(profile, ProfileType.WORK, protectedSerialSuffixes)
                         }
                     }
+                }
 
-                    if (!isFirstTimeTracking) {
+                if (!isActive || profileStateGeneration != loadGen) return@launch
+
+                // Re-check live profile quiet/locked states before publishing so a concurrent lock is never overwritten
+                if (foundPrivateUser != null && !privateLocked && isProfileLockedOrQuiet(userManager, foundPrivateUser)) {
+                    privateLocked = true
+                    newPrivateApps = emptyList()
+                }
+                val workIterator = newWorkAppsMap.keys.iterator()
+                while (workIterator.hasNext()) {
+                    val workUser = workIterator.next()
+                    if (isProfileLockedOrQuiet(userManager, workUser)) {
+                        workIterator.remove()
+                    }
+                }
+
+                if (!isActive || profileStateGeneration != loadGen) return@launch
+
+                val prevPrivateUser = _privateSpaceUser.value
+                val prevPrivateLocked = _isPrivateSpaceLocked.value
+                val hadPrivateBefore: Boolean
+                val prevWorkUsers: Set<UserHandle>
+                synchronized(cacheLock) {
+                    hadPrivateBefore = privateAppsCache.isNotEmpty()
+                    prevWorkUsers = workAppsCache.keys.toSet()
+                    personalAppsCache = newPersonalApps
+                    workAppsCache.clear()
+                    workAppsCache.putAll(newWorkAppsMap)
+                    privateAppsCache = newPrivateApps
+                }
+
+                _privateSpaceUser.value = foundPrivateUser
+                _isPrivateSpaceLocked.value = privateLocked
+                if (prevPrivateLocked != privateLocked) {
+                    bumpWidgetLockStateVersion()
+                }
+                if (prevPrivateUser != null && foundPrivateUser == null) {
+                    evictPrivateProfileData(prevPrivateUser, userManager)
+                }
+
+                val anyLockedSecondary = refreshSecondaryProfileLockCache(userManager)
+                if (startedUnlocked && context.isUserUnlockedSafe() && profiles.isNotEmpty()) {
+                    actionsManager.markProfileKeyMigrationDone()
+                }
+
+                updateCombinedApps()
+                invalidateWidgetGroupsCache()
+                refreshWidgetProviderMap()
+
+                val newlyUnlockedSecondary = (!hadPrivateBefore && newPrivateApps.isNotEmpty()) ||
+                    (newWorkAppsMap.keys - prevWorkUsers).isNotEmpty()
+                if (newlyUnlockedSecondary) {
+                    reloadIconPackForSecondaryProfileChange()
+                    if (!isActive || profileStateGeneration != loadGen) return@launch
+                }
+
+                val keysToPrewarm = (actionsManager.favorites.value + actionsManager.history.value).distinct()
+                prewarmIcons(keysToPrewarm)
+
+                // Wait for any in-flight icon pack parse before indexing colors so stock icons
+                // are never committed under the icon pack's version hash (SEAM-07)
+                val pendingIconPackJob = iconPackLoadJob
+                if (pendingIconPackJob != null && pendingIconPackJob !== coroutineContext[Job]) {
+                    try { pendingIconPackJob.join() } catch (_: Throwable) {}
+                }
+                if (!isActive || profileStateGeneration != loadGen) return@launch
+
+                val currentAppsSnapshot = _apps.value
+                if (startedUnlocked && context.isUserUnlockedSafe() && isActive && !isUnlockIconPackLoading && currentAppsSnapshot.isNotEmpty()) {
+                    appColorManager.indexApps(
+                        scope = viewModelScope,
+                        apps = currentAppsSnapshot,
+                        iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
+                        pruneMissing = !anyLockedSecondary
+                    )
+                }
+
+                // Skip update-time diffing and DE writes during Direct Boot (or when started locked)
+                if (startedUnlocked && context.isUserUnlockedSafe() && isActive) {
+                    // In the background without blocking app list presentation, track update timestamps
+                    launch(Dispatchers.IO) {
+                        if (!isActive || !context.isUserUnlockedSafe()) return@launch
+                        val personalSnapshot = synchronized(cacheLock) { personalAppsCache }
+                        val prevUpdateTimes = actionsManager.loadAppUpdateTimes()
+                        val isFirstTimeTracking = prevUpdateTimes.isEmpty()
+                        val currentUpdateTimes = mutableMapOf<String, Long>()
+                        val newlyInstalledOrUpdated = mutableListOf<Pair<String, Long>>()
+
                         for (app in personalSnapshot) {
                             val pkgName = app.packageName
-                            val compKey = app.componentKey
-                            val updateTime = currentUpdateTimes[pkgName] ?: 0L
-
-                            if (updateTime > 0L) {
-                                val prevTime = prevUpdateTimes[pkgName]
-                                if (prevTime == null || updateTime > prevTime) {
-                                    newlyInstalledOrUpdated.add(compKey to updateTime)
+                            if (!currentUpdateTimes.containsKey(pkgName)) {
+                                val updateTime = app.lastUpdateTime
+                                if (updateTime > 0L) {
+                                    currentUpdateTimes[pkgName] = updateTime
                                 }
                             }
                         }
 
-                        if (newlyInstalledOrUpdated.isNotEmpty()) {
-                            val sortedKeys = newlyInstalledOrUpdated
-                                .sortedBy { it.second }
-                                .map { it.first }
-                            actionsManager.onAppsInstalledOrUpdated(sortedKeys)
-                        }
-                    } else if (actionsManager.history.value.isEmpty()) {
-                        val topRecent = personalSnapshot
-                            .mapNotNull { app ->
-                                val pkg = app.packageName
-                                val time = currentUpdateTimes[pkg] ?: 0L
-                                if (time > 0L) (app.componentKey to time) else null
-                            }
-                            .sortedBy { it.second }
-                            .takeLast(5)
-                            .map { it.first }
-                        if (topRecent.isNotEmpty()) {
-                            actionsManager.setInitialHistory(topRecent)
-                        }
-                    }
+                        if (!isFirstTimeTracking) {
+                            for (app in personalSnapshot) {
+                                val pkgName = app.packageName
+                                val compKey = app.componentKey
+                                val updateTime = currentUpdateTimes[pkgName] ?: 0L
 
-                    actionsManager.saveAppUpdateTimes(currentUpdateTimes)
+                                if (updateTime > 0L) {
+                                    val prevTime = prevUpdateTimes[pkgName]
+                                    if (prevTime == null || updateTime > prevTime) {
+                                        newlyInstalledOrUpdated.add(compKey to updateTime)
+                                    }
+                                }
+                            }
+
+                            if (newlyInstalledOrUpdated.isNotEmpty()) {
+                                val sortedKeys = newlyInstalledOrUpdated
+                                    .sortedBy { it.second }
+                                    .map { it.first }
+                                actionsManager.onAppsInstalledOrUpdated(sortedKeys)
+                            }
+                        } else if (actionsManager.history.value.isEmpty()) {
+                            val topRecent = personalSnapshot
+                                .mapNotNull { app ->
+                                    val pkg = app.packageName
+                                    val time = currentUpdateTimes[pkg] ?: 0L
+                                    if (time > 0L) (app.componentKey to time) else null
+                                }
+                                .sortedBy { it.second }
+                                .takeLast(5)
+                                .map { it.first }
+                            if (topRecent.isNotEmpty()) {
+                                actionsManager.setInitialHistory(topRecent)
+                            }
+                        }
+
+                        // Merge with previous timestamps so temporarily unmounted external apps
+                        // are retained (genuinely uninstalled packages are removed in onPackageRemoved).
+                        val mergedUpdateTimes = prevUpdateTimes.toMutableMap()
+                        mergedUpdateTimes.putAll(currentUpdateTimes)
+                        actionsManager.saveAppUpdateTimes(mergedUpdateTimes)
+                    }
                 }
             }
+            loadAppsJob = newJob
+            jobToStart = newJob
         }
+        jobToStart.start()
     }
 
     /**

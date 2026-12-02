@@ -11,6 +11,7 @@ import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import dev.msbs.cyclauncher.coil.AppIconFetcher
 import dev.msbs.cyclauncher.icons.IconShapeHelper
+import dev.msbs.cyclauncher.utils.LocaleUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +31,7 @@ class CyclauncherApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        LocaleUtils.applyLocaleToApplication(this)
         lastConfig = Configuration(resources.configuration)
         appScope.launch {
             try {

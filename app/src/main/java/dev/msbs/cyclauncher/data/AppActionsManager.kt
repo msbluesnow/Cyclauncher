@@ -16,6 +16,7 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import android.widget.Toast
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -41,6 +42,8 @@ class AppActionsManager(context: Context) {
 
     @Volatile
     private var isShutdown = false
+    @Volatile
+    private var profileKeyMigrationV1Done = prefs.getBoolean("profile_key_migration_v1_done", false)
     private var cachedAppUpdateTimes: Map<String, Long>? = null
 
     private fun enqueueStorageWrite(task: () -> Unit) {
@@ -258,6 +261,7 @@ class AppActionsManager(context: Context) {
     fun reloadFromPrefs() {
         synchronized(stateLock) {
             cachedAppUpdateTimes = null
+            profileKeyMigrationV1Done = prefs.getBoolean("profile_key_migration_v1_done", false)
             _favorites.value = loadList("favorites").take(13)
             _history.value = loadList("history")
             _customLabels.value = loadMap("custom_labels")
@@ -630,11 +634,32 @@ class AppActionsManager(context: Context) {
         }
     }
 
+    fun isProfileKeyMigrationDone(): Boolean {
+        return profileKeyMigrationV1Done || prefs.getBoolean("profile_key_migration_v1_done", false)
+    }
+
+    fun markProfileKeyMigrationDone() {
+        if (isProfileKeyMigrationDone()) return
+        if (!context.isUserUnlockedSafe()) return
+        profileKeyMigrationV1Done = true
+        enqueueStorageWrite {
+            prefs.edit { putBoolean("profile_key_migration_v1_done", true) }
+        }
+    }
+
     /**
      * Migrates any persisted secondary profile keys from legacy `#hashCode` suffix to `#serialNumber`.
+     * One-time gated by `profile_key_migration_v1_done` and skips any suffix matching an active profile serial.
      */
-    fun migrateProfileKeys(oldHashSuffix: String, newSerialSuffix: String) {
+    fun migrateProfileKeys(
+        oldHashSuffix: String,
+        newSerialSuffix: String,
+        protectedSerialSuffixes: Set<String> = emptySet()
+    ) {
+        if (!context.isUserUnlockedSafe()) return
         if (oldHashSuffix == newSerialSuffix) return
+        if (isProfileKeyMigrationDone()) return
+        if (oldHashSuffix in protectedSerialSuffixes) return
 
         fun migrateKey(key: String): String {
             return if (key.endsWith(oldHashSuffix)) {
@@ -697,16 +722,31 @@ class AppActionsManager(context: Context) {
     fun onPackageRemoved(packageName: String, user: UserHandle = Process.myUserHandle()) {
         val isPersonalProfile = user == Process.myUserHandle()
         val hashSuffix = "#${user.hashCode()}"
+        val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
         val serialNumber = try {
-            (context.getSystemService(Context.USER_SERVICE) as? UserManager)?.getSerialNumberForUser(user) ?: -1L
+            userManager?.getSerialNumberForUser(user) ?: -1L
         } catch (_: Exception) {
             -1L
         }
         val serialSuffix = if (serialNumber >= 0L) "#$serialNumber" else hashSuffix
+        val migrationDone = isProfileKeyMigrationDone()
+        val hashMatchesOtherProfileSerial = !isPersonalProfile &&
+            serialNumber >= 0L &&
+            hashSuffix != serialSuffix &&
+            try {
+                userManager?.userProfiles?.any { other ->
+                    other != user && "#${userManager.getSerialNumberForUser(other)}" == hashSuffix
+                } == true
+            } catch (_: Exception) {
+                false
+            }
+        val matchOnlySerial = serialNumber >= 0L && (migrationDone || hashMatchesOtherProfileSerial)
 
         fun matchesRemovedPackage(key: String): Boolean {
             return if (isPersonalProfile) {
                 key == packageName || (key.startsWith("$packageName/") && !key.contains('#'))
+            } else if (matchOnlySerial) {
+                key.startsWith("$packageName/") && key.endsWith(serialSuffix)
             } else {
                 key.startsWith("$packageName/") && (key.endsWith(serialSuffix) || key.endsWith(hashSuffix))
             }
@@ -826,13 +866,15 @@ class AppActionsManager(context: Context) {
     }
 
     private fun saveAppUpdateTimesLocked(map: Map<String, Long>) {
+        if (!context.isUserUnlockedSafe()) return
         val snapshot = map.toMap()
         cachedAppUpdateTimes = snapshot
         enqueueStorageWrite {
+            if (!context.isUserUnlockedSafe()) return@enqueueStorageWrite
             val json = JSONObject()
             snapshot.forEach { (k, v) -> json.put(k, v) }
             cachePrefs.edit().putString("app_last_update_times", json.toString()).apply()
-            if (prefs.contains("app_last_update_times") && context.isUserUnlockedSafe()) {
+            if (prefs.contains("app_last_update_times")) {
                 prefs.edit().remove("app_last_update_times").apply()
             }
         }
@@ -1025,7 +1067,11 @@ class AppActionsManager(context: Context) {
     /**
      * Applies a [TagsBackupPreview] by creating tags, updating assignments, labels, and favorites.
      */
-    fun applyTagsBackup(preview: TagsBackupPreview, installedApps: List<AppInfo> = emptyList()) {
+    fun applyTagsBackup(
+        preview: TagsBackupPreview,
+        installedApps: List<AppInfo> = emptyList(),
+        onLanguageRestored: ((String) -> Unit)? = null
+    ) {
         var languageToApply: String? = null
 
         synchronized(stateLock) {
@@ -1037,6 +1083,13 @@ class AppActionsManager(context: Context) {
             currentTags.forEach { tag ->
                 oldIdToNewId[tag.id] = tag.id
                 oldIdToNewId[tag.name.lowercase().trim()] = tag.id
+            }
+
+            preview.existingTagIdMap.forEach { (oldId, existingNameLower) ->
+                val resolvedId = nameToId[existingNameLower]
+                if (resolvedId != null) {
+                    oldIdToNewId[oldId] = resolvedId
+                }
             }
 
             preview.newTags.forEach { info ->
@@ -1172,7 +1225,12 @@ class AppActionsManager(context: Context) {
                     if (key in LauncherBackupManager.INTERNAL_PREF_KEYS) {
                         return@forEach
                     }
-                    if (key == "icon_pack_package" && !LauncherBackupManager.isValidPackageName(value)) {
+                    if (key == "icon_pack_package") {
+                        if (value.isEmpty()) {
+                            editor.remove("icon_pack_package")
+                        } else if (LauncherBackupManager.isValidPackageName(value)) {
+                            editor.putString("icon_pack_package", value)
+                        }
                         return@forEach
                     }
                     val existingVal = existingPrefs[key]
@@ -1219,8 +1277,9 @@ class AppActionsManager(context: Context) {
 
         languageToApply?.let { lang ->
             try {
-                LocaleUtils.setAppLanguage(context, lang)
+                LocaleUtils.persistLanguagePref(context, lang)
             } catch (_: Exception) {}
+            onLanguageRestored?.invoke(lang)
         }
 
         val created = preview.newTags.size

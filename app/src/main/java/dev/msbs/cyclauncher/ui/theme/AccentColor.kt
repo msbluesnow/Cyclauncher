@@ -256,7 +256,6 @@ data class AccentColor(
                     val wpManager = context.getSystemService(Context.WALLPAPER_SERVICE) as? WallpaperManager
                     colors = try {
                         wpManager?.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-                            ?: wpManager?.getWallpaperColors(WallpaperManager.FLAG_LOCK)
                     } catch (_: Exception) { null }
                 }
 
@@ -303,8 +302,8 @@ data class AccentColor(
                 }
 
                 val isWpDark = uiModeNight == Configuration.UI_MODE_NIGHT_YES
-                val persisted = loadPersistedWallpaperTheme(context)
                 if (!isUnlocked) {
+                    val persisted = loadPersistedWallpaperTheme(context)
                     return persisted ?: WallpaperTheme(
                         isDark = isWpDark,
                         accentColor = applyAdaptiveHueShift(Color(0xFF19AEFF), isWpDark),
@@ -322,7 +321,7 @@ data class AccentColor(
                     )
                 }
 
-                persisted ?: WallpaperTheme(
+                WallpaperTheme(
                     isDark = isWpDark,
                     accentColor = applyAdaptiveHueShift(Color(0xFF19AEFF), isWpDark),
                     hasWallpaperColors = false
@@ -364,7 +363,6 @@ data class AccentColor(
                     val colors = cachedColors ?: run {
                         val wpManager = context.getSystemService(Context.WALLPAPER_SERVICE) as? WallpaperManager
                         wpManager?.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-                            ?: wpManager?.getWallpaperColors(WallpaperManager.FLAG_LOCK)
                     }
                     if (colors != null) {
                         val hints = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) colors.colorHints else 0

@@ -33,6 +33,7 @@ class LauncherBackupManager(
             "custom_char_mappings", "history", "search_history", "app_icon_colors",
             "cached_colors_algo_version", "cached_colors_icon_pack_version",
             "app_last_update_times", "recently_updated_apps", "prefs_migrated_to_de",
+            "profile_key_migration_v1_done",
             "is_default_launcher",
             "highlight_widgets", "highlight_widgets_v2",
             "search_widget_left_id", "search_widget_right_id",
@@ -473,6 +474,10 @@ class LauncherBackupManager(
         if (!settingsObj.has("hand_side")) settingsObj.put("hand_side", "LEFT")
         if (!settingsObj.has("accent_color")) settingsObj.put("accent_color", "SKY")
         if (!settingsObj.has("primary_text_color")) settingsObj.put("primary_text_color", "WHITE")
+        val effectivePrimaryTextColor = settingsObj.optString("primary_text_color", "WHITE")
+        val defaultDarkSurface = effectivePrimaryTextColor != "BLACK"
+        if (!settingsObj.has("screen_scrim_is_dark")) settingsObj.put("screen_scrim_is_dark", defaultDarkSurface.toString())
+        if (!settingsObj.has("capsule_is_dark")) settingsObj.put("capsule_is_dark", defaultDarkSurface.toString())
         if (!settingsObj.has("button_text_color")) settingsObj.put("button_text_color", "BLACK")
         if (!settingsObj.has("popup_theme")) settingsObj.put("popup_theme", "DARK")
         if (!settingsObj.has("show_shadows")) settingsObj.put("show_shadows", "true")
@@ -498,10 +503,12 @@ class LauncherBackupManager(
         if (!settingsObj.has("last_alphabet_search_method")) settingsObj.put("last_alphabet_search_method", "SIDE_ALPHABET")
         if (!settingsObj.has("is_history_paused")) settingsObj.put("is_history_paused", prefs.getBoolean("is_history_paused", false).toString())
 
-        val appLang = LocaleUtils.getCurrentLanguageCode(context)
-        if (appLang.isNotBlank()) {
-            settingsObj.put("pref_app_language", appLang)
+        if (!settingsObj.has("icon_pack_package")) {
+            settingsObj.put("icon_pack_package", prefs.getString("icon_pack_package", "") ?: "")
         }
+
+        val appLang = LocaleUtils.getCurrentLanguageCode(context)
+        settingsObj.put("pref_app_language", appLang)
 
         if (settingsObj.length() > 0) {
             root.put("settings", settingsObj)
@@ -542,6 +549,7 @@ class LauncherBackupManager(
 
         val existingNames = existingTags.map { it.name.lowercase().trim() }.toMutableSet()
         val tagsToCreate = mutableListOf<TagsBackupPreview.TagInfo>()
+        val existingTagIdMap = mutableMapOf<String, String>()
         val createdNamesSet = mutableSetOf<String>()
         val assignments = mutableListOf<TagsBackupPreview.AssignmentInfo>()
         val parsedCustomLabels = mutableMapOf<String, String>()
@@ -710,8 +718,9 @@ class LauncherBackupManager(
                     val k = keys.next().trim()
                     if (k.isEmpty() || k in INTERNAL_PREF_KEYS) continue
                     val v = settingsObj.safeOptString(k).trim()
-                    if (v.isEmpty()) continue
-                    if (k == "icon_pack_package" && !isValidPackageName(v)) continue
+                    val allowEmpty = k == "pref_app_language" || k == "icon_pack_package"
+                    if (v.isEmpty() && !allowEmpty) continue
+                    if (k == "icon_pack_package" && v.isNotEmpty() && !isValidPackageName(v)) continue
                     parsedSettings[k] = v
                 }
             }
@@ -749,6 +758,8 @@ class LauncherBackupManager(
                             val resolvedColor = if (colorHex.isNotEmpty()) parseHexColor(colorHex) else generateTagColor(name)
                             tagsToCreate.add(TagsBackupPreview.TagInfo(name = name, color = resolvedColor, emoji = emoji, oldId = oldId))
                             createdNamesSet.add(lower)
+                        } else if (lower in existingNames && oldId != null) {
+                            existingTagIdMap[oldId] = lower
                         }
                     }
                 }
@@ -820,7 +831,8 @@ class LauncherBackupManager(
             favorites = parsedFavorites.distinct(),
             tagAppOrders = parsedTagAppOrders,
             settings = parsedSettings,
-            customCharMappings = parsedCharMappings
+            customCharMappings = parsedCharMappings,
+            existingTagIdMap = existingTagIdMap
         )
     }
 
@@ -1091,7 +1103,8 @@ data class TagsBackupPreview(
     val favorites: List<String> = emptyList(),
     val tagAppOrders: Map<String, List<String>> = emptyMap(),
     val settings: Map<String, String> = emptyMap(),
-    val customCharMappings: Map<String, Char> = emptyMap()
+    val customCharMappings: Map<String, Char> = emptyMap(),
+    val existingTagIdMap: Map<String, String> = emptyMap()
 ) {
     /**
      * Holds basic tag definition metadata in a backup.

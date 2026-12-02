@@ -1,6 +1,8 @@
 package dev.msbs.cyclauncher.utils
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Application
 import android.app.LocaleManager
 import android.content.Context
 import android.content.ContextWrapper
@@ -101,7 +103,7 @@ object LocaleUtils {
         return ctx as? Activity
     }
 
-    private fun persistLanguagePref(context: Context, languageCode: String) {
+    internal fun persistLanguagePref(context: Context, languageCode: String) {
         try {
             val safeCtx = context.getSafeStorageContext()
             val prefs = safeCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -111,6 +113,42 @@ object LocaleUtils {
         } catch (_: Exception) {
             // Ignore if storage is unavailable during early Direct Boot
         }
+    }
+
+    fun getPersistedLanguageCode(context: Context): String {
+        return try {
+            val safeCtx = context.getSafeStorageContext()
+            val prefs = safeCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.getString(PREF_APP_LANGUAGE, "") ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun resolveLocale(languageCode: String): Locale {
+        return if (languageCode.isBlank()) {
+            getSystemDefaultLocale()
+        } else {
+            Locale.forLanguageTag(languageCode)
+        }
+    }
+
+    /**
+     * Applies the persisted language to the [Application] resources and default [Locale] on API < 33
+     * so Application-scoped resources (e.g. Toasts, ViewModel locale tracking) stay in sync with Activity.
+     */
+    @SuppressLint("AppBundleLocaleChanges")
+    fun applyLocaleToApplication(app: Application) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return
+        }
+        val languageCode = getPersistedLanguageCode(app)
+        val locale = resolveLocale(languageCode)
+        Locale.setDefault(locale)
+        val config = Configuration(app.resources.configuration)
+        config.setLocale(locale)
+        @Suppress("DEPRECATION")
+        app.resources.updateConfiguration(config, app.resources.displayMetrics)
     }
 
     fun setAppLanguage(context: Context, languageCode: String) {
@@ -125,22 +163,24 @@ object LocaleUtils {
             }
             localeManager?.applicationLocales = localeList
         } else {
-            val locale = if (languageCode.isBlank()) {
-                getSystemDefaultLocale()
-            } else {
-                Locale.forLanguageTag(languageCode)
-            }
+            val locale = resolveLocale(languageCode)
             Locale.setDefault(locale)
-            val config = Configuration(context.resources.configuration)
-            config.setLocale(locale)
-            @Suppress("DEPRECATION")
-            context.resources.updateConfiguration(config, context.resources.displayMetrics)
+            val app = context.applicationContext as? Application
+            if (app != null) {
+                applyLocaleToApplication(app)
+            }
+            if (context !== app) {
+                val config = Configuration(context.resources.configuration)
+                config.setLocale(locale)
+                @Suppress("DEPRECATION")
+                context.resources.updateConfiguration(config, context.resources.displayMetrics)
+            }
             findActivity(context)?.recreate()
         }
     }
 
     fun getCurrentLanguageCode(context: Context): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && context.isUserUnlockedSafe()) {
             try {
                 val localeManager = context.getSystemService(LocaleManager::class.java)
                 val locales = localeManager?.applicationLocales
@@ -166,20 +206,24 @@ object LocaleUtils {
                 }
             } catch (_: Exception) {}
         }
-        return try {
-            val safeCtx = context.getSafeStorageContext()
-            val prefs = safeCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.getString(PREF_APP_LANGUAGE, "") ?: ""
-        } catch (_: Exception) {
-            ""
-        }
+        return getPersistedLanguageCode(context)
     }
 
     fun wrapContext(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return base
+            if (base.isUserUnlockedSafe()) {
+                return base
+            }
+            val code = getPersistedLanguageCode(base)
+            if (code.isBlank()) {
+                return base
+            }
+            val locale = Locale.forLanguageTag(code)
+            val config = Configuration(base.resources.configuration)
+            config.setLocale(locale)
+            return base.createConfigurationContext(config)
         }
-        val code = getCurrentLanguageCode(base)
+        val code = getPersistedLanguageCode(base)
         if (code.isBlank()) {
             Locale.setDefault(getSystemDefaultLocale())
             return base

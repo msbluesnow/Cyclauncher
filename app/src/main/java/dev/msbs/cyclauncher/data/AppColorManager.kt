@@ -8,6 +8,7 @@ import android.os.Build
 import dev.msbs.cyclauncher.icons.IconPackManager
 import dev.msbs.cyclauncher.model.AppColorBucket
 import dev.msbs.cyclauncher.model.AppInfo
+import dev.msbs.cyclauncher.model.ProfileType
 import dev.msbs.cyclauncher.utils.AppColorExtractor
 import dev.msbs.cyclauncher.utils.getSafeStorageContext
 import dev.msbs.cyclauncher.utils.isUserUnlockedSafe
@@ -77,6 +78,8 @@ class AppColorManager(context: Context) {
         legacyPrefs.getLong("cached_colors_icon_pack_version", -1L)
     )
     private var indexingJob: Job? = null
+    private var indexingHasPrivateApps: Boolean = false
+    private val privateProfileKeys = mutableSetOf<String>()
 
     private val _appColors = MutableStateFlow<Map<String, AppColorBucket>>(loadCachedColors())
     val appColors: StateFlow<Map<String, AppColorBucket>> = _appColors
@@ -118,6 +121,7 @@ class AppColorManager(context: Context) {
         try {
             val json = JSONObject()
             for ((k, v) in colors) {
+                if (k in privateProfileKeys) continue
                 json.put(k, v.name)
             }
             prefs.edit()
@@ -135,9 +139,64 @@ class AppColorManager(context: Context) {
         synchronized(stateLock) {
             indexingJob?.cancel()
             indexingJob = null
+            indexingHasPrivateApps = false
+            privateProfileKeys.clear()
             migrateLegacyColorCacheIfNeeded()
             lastIndexedIconPackVersion = prefs.getLong("cached_colors_icon_pack_version", -1L)
             _appColors.value = loadCachedColors()
+        }
+    }
+
+    /**
+     * Removes all in-memory and any legacy persisted icon color entries matching the given profile suffixes
+     * (e.g. when Private Space locks or is removed).
+     */
+    fun removeProfileKeys(suffixes: Collection<String>) {
+        val normalizedSuffixes = suffixes
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { if (it.startsWith("#")) it else "#$it" }
+            .distinct()
+        if (normalizedSuffixes.isEmpty()) return
+
+        fun matchesSuffix(key: String): Boolean = normalizedSuffixes.any { key.endsWith(it) }
+
+        synchronized(stateLock) {
+            if (indexingHasPrivateApps) {
+                indexingJob?.cancel()
+                indexingJob = null
+                indexingHasPrivateApps = false
+            }
+            privateProfileKeys.removeAll(::matchesSuffix)
+
+            val current = _appColors.value
+            val filtered = current.filterKeys { !matchesSuffix(it) }
+            if (filtered.size != current.size) {
+                _appColors.value = filtered
+            }
+
+            if (appContext.isUserUnlockedSafe()) {
+                val rawPersisted = prefs.getString("app_icon_colors", null)
+                if (rawPersisted != null && normalizedSuffixes.any { rawPersisted.contains(it) }) {
+                    val hasLegacyPersistedMatch = try {
+                        val json = JSONObject(rawPersisted)
+                        val keys = json.keys()
+                        var found = false
+                        while (keys.hasNext()) {
+                            if (matchesSuffix(keys.next())) {
+                                found = true
+                                break
+                            }
+                        }
+                        found
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (hasLegacyPersistedMatch) {
+                        saveCachedColors(filtered, lastIndexedIconPackVersion)
+                    }
+                }
+            }
         }
     }
 
@@ -164,9 +223,14 @@ class AppColorManager(context: Context) {
         pruneMissing: Boolean = true
     ) {
         if (apps.isEmpty()) return
+        val incomingPrivateKeys = apps.asSequence()
+            .filter { it.profileType == ProfileType.PRIVATE }
+            .mapTo(HashSet()) { it.componentKey }
         val jobToStart: Job
         synchronized(stateLock) {
             indexingJob?.cancel()
+            privateProfileKeys.addAll(incomingPrivateKeys)
+            indexingHasPrivateApps = incomingPrivateKeys.isNotEmpty()
             val newJob = scope.launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
                 val (isIconPackChanged, baseMap) = synchronized(stateLock) {
                     val changed = iconPackVersion != lastIndexedIconPackVersion
@@ -213,9 +277,10 @@ class AppColorManager(context: Context) {
                     }
                 }
 
-                if (newlyExtracted.isNotEmpty() || isIconPackChanged || staleRemoved) {
-                    synchronized(stateLock) {
-                        if (!isActive || indexingJob !== coroutineContext[Job]) return@launch
+                synchronized(stateLock) {
+                    if (!isActive || indexingJob !== coroutineContext[Job]) return@launch
+                    privateProfileKeys.addAll(incomingPrivateKeys)
+                    if (newlyExtracted.isNotEmpty() || isIconPackChanged || staleRemoved) {
                         val finalMap = if (!pruneMissing && !isIconPackChanged) {
                             _appColors.value.toMutableMap().apply { putAll(newlyExtracted) }
                         } else {
@@ -225,6 +290,7 @@ class AppColorManager(context: Context) {
                         _appColors.value = finalMap
                         saveCachedColors(finalMap, iconPackVersion)
                     }
+                    indexingHasPrivateApps = false
                 }
             }
             indexingJob = newJob
@@ -298,6 +364,8 @@ class AppColorManager(context: Context) {
         synchronized(stateLock) {
             indexingJob?.cancel()
             indexingJob = null
+            indexingHasPrivateApps = false
+            privateProfileKeys.clear()
             lastIndexedIconPackVersion = -1L
             _appColors.value = emptyMap()
             if (appContext.isUserUnlockedSafe()) {
