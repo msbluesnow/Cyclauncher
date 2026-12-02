@@ -168,6 +168,7 @@ fun HighlightScreen(
     val privateSpaceUser by viewModel.privateSpaceUser.collectAsState()
     val privateSpaceApps by viewModel.privateSpaceApps.collectAsState()
     val workProfileApps by viewModel.workProfileApps.collectAsState()
+    val widgetLockStateVersion by viewModel.widgetLockStateVersion.collectAsState()
 
     val viewConfiguration = LocalViewConfiguration.current
     val density = LocalDensity.current
@@ -574,6 +575,8 @@ fun HighlightScreen(
                     appWidgetHost = host,
                     appWidgetManager = manager,
                     widgetUnlockGeneration = widgetUnlockGeneration,
+                    widgetLockStateVersion = widgetLockStateVersion,
+                    isWidgetPotentiallyLocked = { viewModel.isWidgetPotentiallyLocked(it) },
                     accentColor = accentColor,
                     buttonTextColor = buttonTextColor,
                     showShadows = showShadows,
@@ -1254,6 +1257,8 @@ private fun WidgetsSection(
     appWidgetHost: AppWidgetHost?,
     appWidgetManager: AppWidgetManager,
     widgetUnlockGeneration: Int = 0,
+    widgetLockStateVersion: Int = 0,
+    isWidgetPotentiallyLocked: (Int) -> Boolean = { false },
     accentColor: AccentColor,
     buttonTextColor: PrimaryTextColor,
     showShadows: Boolean,
@@ -1404,6 +1409,8 @@ private fun WidgetsSection(
                             appWidgetHost = appWidgetHost,
                             appWidgetManager = appWidgetManager,
                             widgetUnlockGeneration = widgetUnlockGeneration,
+                            widgetLockStateVersion = widgetLockStateVersion,
+                            isWidgetLocked = isWidgetPotentiallyLocked(config.id),
                             accentColor = accentColor,
                             buttonTextColor = buttonTextColor,
                             primaryTextColor = primaryTextColor,
@@ -1425,25 +1432,6 @@ private fun WidgetsSection(
 }
 
 /**
- * Checks whether any secondary profile (Work or Private Space) is currently in quiet/locked mode.
- */
-private fun hasAnyLockedSecondaryProfile(context: android.content.Context): Boolean {
-    val um = context.getSystemService(android.content.Context.USER_SERVICE) as? android.os.UserManager ?: return false
-    val myUser = android.os.Process.myUserHandle()
-    return try {
-        um.userProfiles.any { profile ->
-            profile != myUser && try {
-                um.isQuietModeEnabled(profile) || !um.isUserUnlocked(profile)
-            } catch (_: Throwable) {
-                false
-            }
-        }
-    } catch (_: Throwable) {
-        false
-    }
-}
-
-/**
  * Individual widget host container with hand-side edge docking, pencil reconfigure button,
  * maximized widget area, and smooth hold-to-delete line animation.
  */
@@ -1459,6 +1447,8 @@ private fun WidgetCard(
     appWidgetHost: AppWidgetHost?,
     appWidgetManager: AppWidgetManager,
     widgetUnlockGeneration: Int = 0,
+    widgetLockStateVersion: Int = 0,
+    isWidgetLocked: Boolean = false,
     accentColor: AccentColor,
     buttonTextColor: PrimaryTextColor,
     primaryTextColor: PrimaryTextColor,
@@ -1473,14 +1463,27 @@ private fun WidgetCard(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isUserUnlocked = remember(widgetUnlockGeneration) { context.isUserUnlockedSafe() }
-    val widgetInfo = remember(config.id, appWidgetManager, appWidgetHost, widgetUnlockGeneration) {
+    val widgetInfo = remember(
+        config.id,
+        appWidgetManager,
+        appWidgetHost,
+        widgetUnlockGeneration,
+        widgetLockStateVersion,
+        isWidgetLocked
+    ) {
         if (appWidgetHost == null || !isUserUnlocked) {
             null
         } else {
-            try {
+            val info = try {
                 appWidgetManager.getAppWidgetInfo(config.id)
             } catch (_: Exception) {
                 null
+            }
+            val profile = try { info?.profile } catch (_: Throwable) { null }
+            if (info != null && profile != null && profile != android.os.Process.myUserHandle() && isWidgetLocked) {
+                null
+            } else {
+                info
             }
         }
     }
@@ -1510,8 +1513,8 @@ private fun WidgetCard(
     // profile is locked/quiet, AppWidgetManager legitimately returns null until unlocked.
     // Render a locked/unavailable placeholder card with manual hold-to-delete instead.
     if (widgetInfo == null || appWidgetHost == null) {
-        val isLockedState = remember(widgetUnlockGeneration, appWidgetHost) {
-            !isUserUnlocked || appWidgetHost == null || hasAnyLockedSecondaryProfile(context)
+        val isLockedState = remember(widgetUnlockGeneration, widgetLockStateVersion, appWidgetHost, isWidgetLocked) {
+            !isUserUnlocked || appWidgetHost == null || isWidgetLocked
         }
         Box(
             modifier = Modifier.fillMaxWidth(),

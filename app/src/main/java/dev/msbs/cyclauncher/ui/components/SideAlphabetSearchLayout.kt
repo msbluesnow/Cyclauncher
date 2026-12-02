@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.toSize
 fun SideAlphabetSearchLayout(
     viewModel: LauncherViewModel,
     handSide: HandSide,
+    enabled: Boolean = true,
     appWidgetHost: AppWidgetHost? = null,
     appWidgetManager: AppWidgetManager? = null,
     widgetUnlockGeneration: Int = 0,
@@ -142,6 +143,24 @@ fun SideAlphabetSearchLayout(
         }
     }
 
+    LaunchedEffect(Unit) {
+        viewModel.resetRequest.collect {
+            selectedHistoryMenuOffset = null
+            isHistoryEditMode = false
+            quickPaletteOverlayState = null
+            widgetOptionsTrigger = 0
+        }
+    }
+
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            selectedHistoryMenuOffset = null
+            isHistoryEditMode = false
+            quickPaletteOverlayState = null
+            widgetOptionsTrigger = 0
+        }
+    }
+
     LaunchedEffect(selectedLetter, selectedColor) {
         if (selectedLetter != null || selectedColor != null) {
             isHistoryEditMode = false
@@ -150,7 +169,7 @@ fun SideAlphabetSearchLayout(
         }
     }
 
-    BackHandler(enabled = quickPaletteOverlayState != null || isHistoryEditMode || selectedHistoryMenuOffset != null) {
+    BackHandler(enabled = enabled && (quickPaletteOverlayState != null || isHistoryEditMode || selectedHistoryMenuOffset != null)) {
         if (quickPaletteOverlayState != null) {
             quickPaletteOverlayState = null
         } else if (selectedHistoryMenuOffset != null) {
@@ -228,7 +247,9 @@ fun SideAlphabetSearchLayout(
                                         .weight(1f)
                                         .fillMaxWidth()
                                         .padding(bottom = 6.dp),
+                                    visible = enabled,
                                     openOptionsTrigger = widgetOptionsTrigger,
+                                    onOptionsTriggerConsumed = { widgetOptionsTrigger = 0 },
                                     widgetUnlockGeneration = widgetUnlockGeneration
                                 )
                             }
@@ -284,7 +305,7 @@ fun SideAlphabetSearchLayout(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 4.dp, vertical = 6.dp),
-                                visible = widgetsVisible,
+                                visible = enabled && widgetsVisible,
                                 widgetUnlockGeneration = widgetUnlockGeneration
                             )
                         }

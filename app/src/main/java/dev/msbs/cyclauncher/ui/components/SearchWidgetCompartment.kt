@@ -64,6 +64,7 @@ import dev.msbs.cyclauncher.ui.theme.ShadowSettings
 import dev.msbs.cyclauncher.ui.theme.LocalShadowSettings
 import dev.msbs.cyclauncher.utils.isUserUnlockedSafe
 import dev.msbs.cyclauncher.widget.LauncherAppWidgetHostView
+import kotlinx.coroutines.flow.SharedFlow
 import kotlin.math.roundToInt
 
 /**
@@ -88,6 +89,7 @@ fun SearchWidgetCompartment(
     val accentColor by viewModel.accentColor.collectAsState()
     val primaryTextColor by viewModel.primaryTextColor.collectAsState()
     val popupTheme by viewModel.popupTheme.collectAsState()
+    val widgetLockStateVersion by viewModel.widgetLockStateVersion.collectAsState()
 
     var isDraggingDivider by remember { mutableStateOf(false) }
     var localRatio by remember { mutableFloatStateOf(config.splitRatio.coerceIn(0.15f, 0.85f)) }
@@ -100,7 +102,36 @@ fun SearchWidgetCompartment(
 
     var slotForOptions by remember { mutableStateOf<Boolean?>(null) }
 
+    LaunchedEffect(Unit) {
+        viewModel.resetRequest.collect {
+            slotForOptions = null
+        }
+    }
+
+    LaunchedEffect(visible) {
+        if (!visible) {
+            slotForOptions = null
+        }
+    }
+
     val manager = appWidgetManager ?: remember { AppWidgetManager.getInstance(context.applicationContext) }
+
+    LaunchedEffect(
+        slotForOptions,
+        widgetUnlockGeneration,
+        widgetLockStateVersion,
+        config.leftWidgetId,
+        config.rightWidgetId,
+        appWidgetHost
+    ) {
+        val isLeft = slotForOptions ?: return@LaunchedEffect
+        val targetId = if (isLeft) config.leftWidgetId else config.rightWidgetId
+        val isDeviceLocked = !context.isUserUnlockedSafe() || appWidgetHost == null
+        val isPotentiallyLocked = targetId != null && (isDeviceLocked || viewModel.isWidgetPotentiallyLocked(targetId))
+        if (targetId == null || (isPotentiallyLocked && loadWidgetInfoIfUnlocked(targetId, manager, isDeviceLocked, isPotentiallyLocked) == null)) {
+            slotForOptions = null
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier.graphicsLayer { alpha = if (visible) 1f else 0f }
@@ -132,6 +163,8 @@ fun SearchWidgetCompartment(
                     appWidgetHost = appWidgetHost,
                     manager = manager,
                     widgetUnlockGeneration = widgetUnlockGeneration,
+                    widgetLockStateVersion = widgetLockStateVersion,
+                    isWidgetLocked = { viewModel.isWidgetPotentiallyLocked(it) },
                     slotWidthPx = with(density) { leftWidth.toPx() },
                     slotHeightPx = slotHeightPx,
                     accentColor = accentColor.color,
@@ -215,6 +248,8 @@ fun SearchWidgetCompartment(
                     appWidgetHost = appWidgetHost,
                     manager = manager,
                     widgetUnlockGeneration = widgetUnlockGeneration,
+                    widgetLockStateVersion = widgetLockStateVersion,
+                    isWidgetLocked = { viewModel.isWidgetPotentiallyLocked(it) },
                     slotWidthPx = with(density) { rightWidth.toPx() },
                     slotHeightPx = slotHeightPx,
                     accentColor = accentColor.color,
@@ -314,6 +349,26 @@ fun SearchWidgetCompartment(
     }
 }
 
+private fun loadWidgetInfoIfUnlocked(
+    widgetId: Int?,
+    manager: AppWidgetManager,
+    isDirectBootLocked: Boolean,
+    isPotentiallyLocked: Boolean
+): android.appwidget.AppWidgetProviderInfo? {
+    if (widgetId == null || isDirectBootLocked) return null
+    val info = try {
+        manager.getAppWidgetInfo(widgetId)
+    } catch (_: Exception) {
+        null
+    }
+    val profile = try { info?.profile } catch (_: Throwable) { null }
+    return if (info != null && profile != null && profile != android.os.Process.myUserHandle() && isPotentiallyLocked) {
+        null
+    } else {
+        info
+    }
+}
+
 /**
  * Individual widget slot rendering either an interactive Android widget view or a "+ Add Widget" card.
  */
@@ -324,6 +379,8 @@ private fun SingleWidgetSlot(
     appWidgetHost: AppWidgetHost?,
     manager: AppWidgetManager,
     widgetUnlockGeneration: Int = 0,
+    widgetLockStateVersion: Int = 0,
+    isWidgetLocked: (Int) -> Boolean = { false },
     slotWidthPx: Float,
     slotHeightPx: Float,
     accentColor: Color,
@@ -337,23 +394,37 @@ private fun SingleWidgetSlot(
     val isLocked = remember(widgetUnlockGeneration, appWidgetHost) {
         !context.isUserUnlockedSafe() || appWidgetHost == null
     }
-    val widgetInfo = remember(widgetId, manager, appWidgetHost, widgetUnlockGeneration) {
-        if (widgetId == null || isLocked) {
-            null
-        } else {
-            try {
-                manager.getAppWidgetInfo(widgetId)
-            } catch (_: Exception) {
-                null
-            }
-        }
+    // Evaluate reactively on widgetLockStateVersion (O(1) RAM lookup, zero Binder IPC)
+    val isSlotLocked = widgetLockStateVersion.let {
+        isLocked || (widgetId != null && isWidgetLocked(widgetId))
+    }
+    val widgetInfo = remember(
+        widgetId,
+        manager,
+        appWidgetHost,
+        widgetUnlockGeneration,
+        widgetLockStateVersion,
+        isSlotLocked
+    ) {
+        loadWidgetInfoIfUnlocked(
+            widgetId = widgetId,
+            manager = manager,
+            isDirectBootLocked = isLocked,
+            isPotentiallyLocked = isSlotLocked
+        )
     }
 
     var cachedHostView by remember(widgetId, appWidgetHost, widgetUnlockGeneration) {
         mutableStateOf<LauncherAppWidgetHostView?>(null)
     }
 
-    if (widgetId != null && widgetInfo == null && isLocked) {
+    LaunchedEffect(widgetInfo == null) {
+        if (widgetInfo == null) {
+            cachedHostView = null
+        }
+    }
+
+    if (widgetId != null && widgetInfo == null && isSlotLocked) {
         // Locked / Direct Boot placeholder: preserve configured widgetId without overwriting
         Box(
             modifier = Modifier
@@ -500,7 +571,11 @@ fun SideDualWidgetSlot(
     modifier: Modifier = Modifier,
     visible: Boolean = true,
     openOptionsTrigger: Int = 0,
-    widgetUnlockGeneration: Int = 0
+    onOptionsTriggerConsumed: () -> Unit = {},
+    widgetUnlockGeneration: Int = 0,
+    widgetLockStateVersion: Int = 0,
+    isWidgetLocked: (Int) -> Boolean = { false },
+    resetRequest: SharedFlow<Unit>? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -533,10 +608,20 @@ fun SideDualWidgetSlot(
     var liveOffsetX by remember { mutableStateOf<Float?>(null) }
     var liveOffsetY by remember { mutableStateOf<Float?>(null) }
 
-    BackHandler(enabled = isMoving && visible) { isMoving = false }
+    LaunchedEffect(resetRequest) {
+        resetRequest?.collect {
+            slotForOptions = null
+            showResize = false
+            isMoving = false
+        }
+    }
 
     LaunchedEffect(visible) {
-        if (!visible) isMoving = false
+        if (!visible) {
+            slotForOptions = null
+            showResize = false
+            isMoving = false
+        }
     }
 
     val layout = config.layout
@@ -549,30 +634,78 @@ fun SideDualWidgetSlot(
         mutableStateOf<LauncherAppWidgetHostView?>(null)
     }
 
-    val topInfo = remember(topWidgetId, manager, appWidgetHost, widgetUnlockGeneration) {
-        if (topWidgetId == null || isLocked) {
-            null
-        } else {
-            try { manager.getAppWidgetInfo(topWidgetId) } catch (_: Exception) { null }
-        }
+    // Evaluate reactively on widgetLockStateVersion (O(1) RAM lookup, zero Binder IPC)
+    val isTopPotentiallyLocked = widgetLockStateVersion.let {
+        topWidgetId != null && (isLocked || isWidgetLocked(topWidgetId))
     }
-    val bottomInfo = remember(bottomWidgetId, manager, appWidgetHost, widgetUnlockGeneration) {
-        if (bottomWidgetId == null || isLocked) {
-            null
-        } else {
-            try { manager.getAppWidgetInfo(bottomWidgetId) } catch (_: Exception) { null }
-        }
+    val isBottomPotentiallyLocked = widgetLockStateVersion.let {
+        bottomWidgetId != null && (isLocked || isWidgetLocked(bottomWidgetId))
+    }
+
+    val topInfo = remember(
+        topWidgetId,
+        manager,
+        appWidgetHost,
+        widgetUnlockGeneration,
+        widgetLockStateVersion,
+        isTopPotentiallyLocked
+    ) {
+        loadWidgetInfoIfUnlocked(
+            widgetId = topWidgetId,
+            manager = manager,
+            isDirectBootLocked = isLocked,
+            isPotentiallyLocked = isTopPotentiallyLocked
+        )
+    }
+    val bottomInfo = remember(
+        bottomWidgetId,
+        manager,
+        appWidgetHost,
+        widgetUnlockGeneration,
+        widgetLockStateVersion,
+        isBottomPotentiallyLocked
+    ) {
+        loadWidgetInfoIfUnlocked(
+            widgetId = bottomWidgetId,
+            manager = manager,
+            isDirectBootLocked = isLocked,
+            isPotentiallyLocked = isBottomPotentiallyLocked
+        )
     }
 
     val hasValidTop = topWidgetId != null && topInfo != null
     val hasValidBottom = bottomWidgetId != null && bottomInfo != null
+    val isTopLocked = topWidgetId != null && topInfo == null && isTopPotentiallyLocked
+    val isBottomLocked = bottomWidgetId != null && bottomInfo == null && isBottomPotentiallyLocked
     val isDual = hasValidTop && hasValidBottom
+    val showDualLayout = (hasValidTop || isTopLocked) && (hasValidBottom || isBottomLocked)
 
+    BackHandler(enabled = isMoving && visible && (hasValidTop || hasValidBottom)) { isMoving = false }
+
+    LaunchedEffect(hasValidTop, hasValidBottom, isTopLocked, isBottomLocked) {
+        if (!hasValidTop) cachedTopHostView = null
+        if (!hasValidBottom) cachedBottomHostView = null
+        if (!hasValidTop && !hasValidBottom) {
+            isMoving = false
+            showResize = false
+            slotForOptions = null
+        } else {
+            val selectedIsTop = slotForOptions
+            if (selectedIsTop == true && (isTopLocked || !hasValidTop)) {
+                slotForOptions = null
+            } else if (selectedIsTop == false && (isBottomLocked || !hasValidBottom)) {
+                slotForOptions = null
+            }
+        }
+    }
+
+    val currentOnOptionsTriggerConsumed by rememberUpdatedState(onOptionsTriggerConsumed)
     LaunchedEffect(openOptionsTrigger) {
         if (openOptionsTrigger > 0) {
+            currentOnOptionsTriggerConsumed()
             if (hasValidTop || hasValidBottom) {
                 slotForOptions = hasValidTop
-            } else if (!isLocked) {
+            } else if (!isLocked && !isTopLocked && !isBottomLocked) {
                 onPickWidget(true)
             }
         }
@@ -589,7 +722,7 @@ fun SideDualWidgetSlot(
         val totalHeight = maxHeight
 
         if (!hasValidTop && !hasValidBottom) {
-            if (hasAny && isLocked) {
+            if (isTopLocked || isBottomLocked) {
                 // Locked / Direct Boot placeholder: preserve configured widget IDs without overwriting
                 Box(
                     modifier = Modifier
@@ -684,7 +817,7 @@ fun SideDualWidgetSlot(
                     .size(widgetWidth, widgetHeight)
                     .clip(RoundedCornerShape(12.dp))
             ) {
-                if (topWidgetId != null && topInfo != null && bottomWidgetId != null && bottomInfo != null) {
+                if (showDualLayout) {
                     val dividerHeight = 16.dp
                     val availableHeight = (widgetHeight - dividerHeight).coerceAtLeast(0.dp)
                     val availableHeightPx = with(density) { availableHeight.toPx() }
@@ -711,35 +844,54 @@ fun SideDualWidgetSlot(
                                 .height(topHeight)
                                 .clip(RoundedCornerShape(12.dp))
                         ) {
-                            SingleEmbeddedWidgetView(
-                                widgetId = topWidgetId,
-                                widgetInfo = topInfo,
-                                appWidgetHost = appWidgetHost,
-                                widgetUnlockGeneration = widgetUnlockGeneration,
-                                cachedHostView = cachedTopHostView,
-                                onCacheView = { cachedTopHostView = it },
-                                targetWidthDp = widgetWidth.value.roundToInt().coerceAtLeast(30),
-                                targetHeightDp = topHeight.value.roundToInt().coerceAtLeast(30),
-                                isResizing = isDraggingDivider,
-                                visible = visible
-                            )
+                            if (topInfo != null) {
+                                SingleEmbeddedWidgetView(
+                                    widgetId = topWidgetId,
+                                    widgetInfo = topInfo,
+                                    appWidgetHost = appWidgetHost,
+                                    widgetUnlockGeneration = widgetUnlockGeneration,
+                                    cachedHostView = cachedTopHostView,
+                                    onCacheView = { cachedTopHostView = it },
+                                    targetWidthDp = widgetWidth.value.roundToInt().coerceAtLeast(30),
+                                    targetHeightDp = topHeight.value.roundToInt().coerceAtLeast(30),
+                                    isResizing = isDraggingDivider,
+                                    visible = visible
+                                )
 
-                            if (!isMoving) {
+                                if (!isMoving) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(if (handSide == HandSide.LEFT) Alignment.BottomStart else Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.38f))
+                                            .clickable(enabled = visible) { slotForOptions = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.MoreVert,
+                                            contentDescription = stringResource(R.string.widget_action_options),
+                                            tint = Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                // Locked secondary-profile widget placeholder (non-destructive)
                                 Box(
                                     modifier = Modifier
-                                        .align(if (handSide == HandSide.LEFT) Alignment.BottomStart else Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.38f))
-                                        .clickable(enabled = visible) { slotForOptions = true },
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(primaryTextColor.capsuleColor(0.08f))
+                                        .border(1.dp, primaryTextColor.capsuleBorderColor(0.12f), RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.MoreVert,
-                                        contentDescription = stringResource(R.string.widget_action_options),
-                                        tint = Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(14.dp)
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = stringResource(R.string.widget_title),
+                                        tint = primaryTextColor.color.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
@@ -808,35 +960,54 @@ fun SideDualWidgetSlot(
                                 .height(bottomHeight)
                                 .clip(RoundedCornerShape(12.dp))
                         ) {
-                            SingleEmbeddedWidgetView(
-                                widgetId = bottomWidgetId,
-                                widgetInfo = bottomInfo,
-                                appWidgetHost = appWidgetHost,
-                                widgetUnlockGeneration = widgetUnlockGeneration,
-                                cachedHostView = cachedBottomHostView,
-                                onCacheView = { cachedBottomHostView = it },
-                                targetWidthDp = widgetWidth.value.roundToInt().coerceAtLeast(30),
-                                targetHeightDp = bottomHeight.value.roundToInt().coerceAtLeast(30),
-                                isResizing = isDraggingDivider,
-                                visible = visible
-                            )
+                            if (bottomInfo != null) {
+                                SingleEmbeddedWidgetView(
+                                    widgetId = bottomWidgetId,
+                                    widgetInfo = bottomInfo,
+                                    appWidgetHost = appWidgetHost,
+                                    widgetUnlockGeneration = widgetUnlockGeneration,
+                                    cachedHostView = cachedBottomHostView,
+                                    onCacheView = { cachedBottomHostView = it },
+                                    targetWidthDp = widgetWidth.value.roundToInt().coerceAtLeast(30),
+                                    targetHeightDp = bottomHeight.value.roundToInt().coerceAtLeast(30),
+                                    isResizing = isDraggingDivider,
+                                    visible = visible
+                                )
 
-                            if (!isMoving) {
+                                if (!isMoving) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(if (handSide == HandSide.LEFT) Alignment.BottomStart else Alignment.BottomEnd)
+                                            .padding(6.dp)
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.38f))
+                                            .clickable(enabled = visible) { slotForOptions = false },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.MoreVert,
+                                            contentDescription = stringResource(R.string.widget_action_options),
+                                            tint = Color.White.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                // Locked secondary-profile widget placeholder (non-destructive)
                                 Box(
                                     modifier = Modifier
-                                        .align(if (handSide == HandSide.LEFT) Alignment.BottomStart else Alignment.BottomEnd)
-                                        .padding(6.dp)
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.38f))
-                                        .clickable(enabled = visible) { slotForOptions = false },
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(primaryTextColor.capsuleColor(0.08f))
+                                        .border(1.dp, primaryTextColor.capsuleBorderColor(0.12f), RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.MoreVert,
-                                        contentDescription = stringResource(R.string.widget_action_options),
-                                        tint = Color.White.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(14.dp)
+                                        imageVector = Icons.Outlined.Lock,
+                                        contentDescription = stringResource(R.string.widget_title),
+                                        tint = primaryTextColor.color.copy(alpha = 0.45f),
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
                             }
@@ -848,6 +1019,7 @@ fun SideDualWidgetSlot(
                     val activeId = (if (isTopActive) topWidgetId else bottomWidgetId) ?: return@BoxWithConstraints
                     val activeInfo = (if (isTopActive) topInfo else bottomInfo) ?: return@BoxWithConstraints
                     val activeCachedView = if (isTopActive) cachedTopHostView else cachedBottomHostView
+                    val canAddSecondWidget = if (isTopActive) !hasBottom else !hasTop
 
                     Box(
                         modifier = Modifier
@@ -876,21 +1048,23 @@ fun SideDualWidgetSlot(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Direct "+" button to add second widget
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.45f))
-                                        .clickable(enabled = visible) { onPickWidget(!isTopActive) },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Add,
-                                        contentDescription = stringResource(R.string.widget_action_add_second),
-                                        tint = accentColor.color.copy(alpha = 0.9f),
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                // Direct "+" button to add second widget (only when sibling slot truly has no widgetId)
+                                if (canAddSecondWidget) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .clickable(enabled = visible) { onPickWidget(!isTopActive) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Add,
+                                            contentDescription = stringResource(R.string.widget_action_add_second),
+                                            tint = accentColor.color.copy(alpha = 0.9f),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
 
                                 // 3-dots Options button
@@ -1038,7 +1212,8 @@ fun SideDualWidgetSlot(
 
     slotForOptions?.let { isTop ->
         val targetWidgetId = if (isTop) topWidgetId else bottomWidgetId
-        val defaultTitle = if (isDual) {
+        val canAddSecondWidget = if (isTop) !hasBottom else !hasTop
+        val defaultTitle = if (showDualLayout) {
             if (isTop) stringResource(R.string.widget_top_title) else stringResource(R.string.widget_bottom_title)
         } else {
             stringResource(R.string.widget_title)
@@ -1084,7 +1259,7 @@ fun SideDualWidgetSlot(
                         onPickWidget(isTop)
                     }
 
-                    if (!isDual) {
+                    if (!isDual && canAddSecondWidget) {
                         WidgetOptionButton(
                             icon = Icons.Outlined.Add,
                             label = stringResource(R.string.widget_action_add_second),
@@ -1094,7 +1269,7 @@ fun SideDualWidgetSlot(
                             slotForOptions = null
                             onPickWidget(!isTop)
                         }
-                    } else {
+                    } else if (isDual) {
                         WidgetOptionButton(
                             icon = Icons.Outlined.SwapVert,
                             label = stringResource(R.string.widget_action_swap),
@@ -1117,7 +1292,7 @@ fun SideDualWidgetSlot(
                         showResize = true
                     }
 
-                    if (!isDual) {
+                    if (!showDualLayout) {
                         WidgetOptionButton(
                             icon = Icons.Outlined.OpenWith,
                             label = stringResource(R.string.widget_action_move),
@@ -1234,6 +1409,7 @@ fun SideSearchWidgetSlot(
     val buttonTextColor by viewModel.buttonTextColor.collectAsState()
     val popupTheme by viewModel.popupTheme.collectAsState()
     val showShadows by viewModel.showShadows.collectAsState()
+    val widgetLockStateVersion by viewModel.widgetLockStateVersion.collectAsState()
     val shadowSettings = LocalShadowSettings.current
 
     SideDualWidgetSlot(
@@ -1265,7 +1441,10 @@ fun SideSearchWidgetSlot(
         handSide = handSide,
         modifier = modifier,
         visible = visible,
-        widgetUnlockGeneration = widgetUnlockGeneration
+        widgetUnlockGeneration = widgetUnlockGeneration,
+        widgetLockStateVersion = widgetLockStateVersion,
+        isWidgetLocked = { viewModel.isWidgetPotentiallyLocked(it) },
+        resetRequest = viewModel.resetRequest
     )
 }
 
@@ -1325,7 +1504,9 @@ fun SideAlphabetWidgetSlot(
     onPickWidget: (isTop: Boolean) -> Unit,
     handSide: HandSide = HandSide.RIGHT,
     modifier: Modifier = Modifier,
+    visible: Boolean = true,
     openOptionsTrigger: Int = 0,
+    onOptionsTriggerConsumed: () -> Unit = {},
     widgetUnlockGeneration: Int = 0
 ) {
     val config by viewModel.sideAlphabetWidgetsConfig.collectAsState()
@@ -1334,6 +1515,7 @@ fun SideAlphabetWidgetSlot(
     val buttonTextColor by viewModel.buttonTextColor.collectAsState()
     val popupTheme by viewModel.popupTheme.collectAsState()
     val showShadows by viewModel.showShadows.collectAsState()
+    val widgetLockStateVersion by viewModel.widgetLockStateVersion.collectAsState()
     val shadowSettings = LocalShadowSettings.current
 
     SideDualWidgetSlot(
@@ -1364,8 +1546,13 @@ fun SideAlphabetWidgetSlot(
         shadowSettings = shadowSettings,
         handSide = handSide,
         modifier = modifier,
+        visible = visible,
         openOptionsTrigger = openOptionsTrigger,
-        widgetUnlockGeneration = widgetUnlockGeneration
+        onOptionsTriggerConsumed = onOptionsTriggerConsumed,
+        widgetUnlockGeneration = widgetUnlockGeneration,
+        widgetLockStateVersion = widgetLockStateVersion,
+        isWidgetLocked = { viewModel.isWidgetPotentiallyLocked(it) },
+        resetRequest = viewModel.resetRequest
     )
 }
 

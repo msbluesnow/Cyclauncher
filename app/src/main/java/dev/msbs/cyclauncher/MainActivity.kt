@@ -37,6 +37,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -93,13 +94,22 @@ class MainActivity : ComponentActivity() {
         get() = appWidgetHostState.value
     private val appWidgetManager: AppWidgetManager?
         get() = appWidgetManagerState.value
-    private var unlockReceiver: BroadcastReceiver? = null
     private var hideStatusBarRetryRunnable: Runnable? = null
     private var lastConfiguration: Configuration? = null
 
     companion object {
         private const val REQUEST_CONFIGURE_WIDGET_BASE = 2000
         private const val REQUEST_CONFIGURE_WIDGET_MAX = 2999
+    }
+
+    private val overlayReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "android.intent.action.OVERLAY_CHANGED") {
+                widgetUnlockGenerationState.intValue += 1
+                viewModel.invalidateAllIconCaches()
+                viewModel.refreshDynamicWallpaperColor(this@MainActivity, immediateFallback = true)
+            }
+        }
     }
 
     private val systemReceiver = object : BroadcastReceiver() {
@@ -113,7 +123,7 @@ class MainActivity : ComponentActivity() {
                     if (user != null) {
                         viewModel.onProfileAvailabilityChanged(user, isAvailable = true)
                     } else {
-                        viewModel.refreshApps()
+                        viewModel.refreshApps(force = true)
                     }
                 }
                 "android.intent.action.PROFILE_UNAVAILABLE",
@@ -123,26 +133,53 @@ class MainActivity : ComponentActivity() {
                     if (user != null) {
                         viewModel.onProfileAvailabilityChanged(user, isAvailable = false)
                     } else {
-                        viewModel.refreshApps()
+                        viewModel.refreshApps(force = true)
                     }
+                }
+                "android.intent.action.MANAGED_PROFILE_UNLOCKED" -> {
+                    widgetUnlockGenerationState.intValue += 1
+                    val user = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_USER, android.os.UserHandle::class.java)
+                    if (user != null) {
+                        viewModel.onProfileAvailabilityChanged(user, isAvailable = true)
+                    } else {
+                        viewModel.refreshApps(force = true)
+                    }
+                }
+                "android.intent.action.MANAGED_PROFILE_ADDED",
+                "android.intent.action.MANAGED_PROFILE_REMOVED",
+                "android.intent.action.PROFILE_ADDED",
+                "android.intent.action.PROFILE_REMOVED" -> {
+                    widgetUnlockGenerationState.intValue += 1
+                    viewModel.onProfileAddedOrRemoved()
                 }
                 Intent.ACTION_USER_UNLOCKED -> {
                     initAppWidgets()
                     registerWallpaperColorsListenerIfNeeded()
                     viewModel.onUserUnlocked(application)
                 }
-                Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE,
-                Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE,
                 "android.intent.action.PROFILE_ACCESSIBLE",
                 "android.intent.action.PROFILE_INACCESSIBLE" -> {
                     widgetUnlockGenerationState.intValue += 1
-                    viewModel.refreshApps()
+                    val user = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_USER, android.os.UserHandle::class.java)
+                    if (user != null) {
+                        viewModel.onProfileAvailabilityChanged(
+                            user,
+                            isAvailable = action == "android.intent.action.PROFILE_ACCESSIBLE"
+                        )
+                    } else {
+                        viewModel.refreshApps(force = true)
+                    }
                 }
-                "android.intent.action.OVERLAY_CHANGED",
+                Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE,
+                Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE -> {
+                    widgetUnlockGenerationState.intValue += 1
+                    viewModel.refreshApps(force = true)
+                }
                 "android.intent.action.THEME_CHANGED",
                 "com.samsung.android.theme.SAMSUNG_THEME_CHANGED" -> {
+                    widgetUnlockGenerationState.intValue += 1
                     viewModel.invalidateAllIconCaches()
-                    viewModel.refreshDynamicWallpaperColor(this@MainActivity)
+                    viewModel.refreshDynamicWallpaperColor(this@MainActivity, immediateFallback = true)
                 }
                 "android.intent.action.WALLPAPER_CHANGED" -> {
                     viewModel.refreshDynamicWallpaperColor(this@MainActivity, allowRetry = true)
@@ -199,17 +236,19 @@ class MainActivity : ComponentActivity() {
                 }
                 override fun onPackagesAvailable(packageNames: Array<out String>, user: android.os.UserHandle, replacing: Boolean) {
                     if (user != android.os.Process.myUserHandle()) {
+                        mainHandler.post { widgetUnlockGenerationState.intValue += 1 }
                         viewModel.onProfileAvailabilityChanged(user, isAvailable = true)
                     } else {
-                        viewModel.refreshApps()
+                        viewModel.refreshApps(force = true)
                     }
                 }
                 override fun onPackagesUnavailable(packageNames: Array<out String>, user: android.os.UserHandle, replacing: Boolean) {
                     if (replacing) return
                     if (user != android.os.Process.myUserHandle()) {
+                        mainHandler.post { widgetUnlockGenerationState.intValue += 1 }
                         viewModel.onProfileAvailabilityChanged(user, isAvailable = false)
                     } else {
-                        viewModel.refreshApps()
+                        viewModel.refreshApps(force = true)
                     }
                 }
             }
@@ -221,7 +260,6 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_USER_UNLOCKED)
             addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE)
             addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE)
-            addAction("android.intent.action.OVERLAY_CHANGED")
             addAction("android.intent.action.THEME_CHANGED")
             addAction("com.samsung.android.theme.SAMSUNG_THEME_CHANGED")
             addAction("android.intent.action.WALLPAPER_CHANGED")
@@ -229,8 +267,13 @@ class MainActivity : ComponentActivity() {
             addAction("android.intent.action.PROFILE_UNAVAILABLE")
             addAction("android.intent.action.PROFILE_ACCESSIBLE")
             addAction("android.intent.action.PROFILE_INACCESSIBLE")
+            addAction("android.intent.action.PROFILE_ADDED")
+            addAction("android.intent.action.PROFILE_REMOVED")
             addAction("android.intent.action.MANAGED_PROFILE_AVAILABLE")
             addAction("android.intent.action.MANAGED_PROFILE_UNAVAILABLE")
+            addAction("android.intent.action.MANAGED_PROFILE_UNLOCKED")
+            addAction("android.intent.action.MANAGED_PROFILE_ADDED")
+            addAction("android.intent.action.MANAGED_PROFILE_REMOVED")
         }
         androidx.core.content.ContextCompat.registerReceiver(
             this,
@@ -238,10 +281,20 @@ class MainActivity : ComponentActivity() {
             systemFilter,
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
+
+        val overlayFilter = IntentFilter("android.intent.action.OVERLAY_CHANGED").apply {
+            addDataScheme("package")
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this,
+            overlayReceiver,
+            overlayFilter,
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         
         registerWallpaperColorsListenerIfNeeded()
 
-        enableEdgeToEdge()
+        applySystemBarStyle(computeIsDarkBackdrop())
 
         try {
             val currentVersionCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
@@ -259,8 +312,15 @@ class MainActivity : ComponentActivity() {
                 LauncherCompositionLocals(viewModel) {
                     StatusBarController(
                         viewModel = viewModel,
-                        onUpdateStatusBar = ::updateStatusBarVisibility
+                        onUpdateStatusBar = ::updateStatusBarVisibility,
+                        onApplySystemBarStyle = ::applySystemBarStyle
                     )
+
+                    LaunchedEffect(Unit) {
+                        viewModel.pendingLanguageChange.collect { lang ->
+                            LocaleUtils.setAppLanguage(this@MainActivity, lang)
+                        }
+                    }
 
                     val animationsEnabled = dev.msbs.cyclauncher.ui.theme.LocalAnimationsEnabled.current
                     val horizontalPagerState = rememberPagerState { 2 }
@@ -363,7 +423,7 @@ class MainActivity : ComponentActivity() {
                     val currentManager = appWidgetManagerState.value
                     val widgetUnlockGeneration = widgetUnlockGenerationState.intValue
 
-                    LaunchedEffect(shouldListenWidgets, currentHost) {
+                    LaunchedEffect(shouldListenWidgets, currentHost, widgetUnlockGeneration) {
                         isHighlightScreenActive = shouldListenWidgets
                         if (shouldListenWidgets) {
                             if (isHighlightScreenVisible) {
@@ -534,12 +594,13 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && wallpaperColorsListener == null) {
             val wpManager = getSystemService(android.app.WallpaperManager::class.java)
             val listener = android.app.WallpaperManager.OnColorsChangedListener { colors, which ->
+                if (!isUserUnlockedSafe()) return@OnColorsChangedListener
                 val isSystemWallpaper = (which and android.app.WallpaperManager.FLAG_SYSTEM) != 0
-                val systemColors = if (isSystemWallpaper) colors else null
+                if (!isSystemWallpaper) return@OnColorsChangedListener
                 viewModel.refreshDynamicWallpaperColor(
                     context = this@MainActivity,
-                    cachedColors = systemColors,
-                    allowRetry = isSystemWallpaper && colors == null
+                    cachedColors = colors,
+                    allowRetry = colors == null
                 )
             }
             try {
@@ -552,24 +613,6 @@ class MainActivity : ComponentActivity() {
     private fun initAppWidgetsIfUnlocked() {
         if (isUserUnlockedSafe()) {
             initAppWidgets()
-        } else if (unlockReceiver == null) {
-            val filter = android.content.IntentFilter(Intent.ACTION_USER_UNLOCKED)
-            val receiver = object : android.content.BroadcastReceiver() {
-                override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action == Intent.ACTION_USER_UNLOCKED) {
-                        try { unregisterReceiver(this) } catch (_: Exception) {}
-                        unlockReceiver = null
-                        initAppWidgets()
-                    }
-                }
-            }
-            unlockReceiver = receiver
-            androidx.core.content.ContextCompat.registerReceiver(
-                this,
-                receiver,
-                filter,
-                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
-            )
         }
     }
 
@@ -581,12 +624,12 @@ class MainActivity : ComponentActivity() {
                 val manager = AppWidgetManager.getInstance(appCtx)
                 appWidgetHostState.value = host
                 appWidgetManagerState.value = manager
-                viewModel.refreshWidgetProviderMapAsync()
-                if (isHighlightScreenActive && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
-                    try {
-                        host.startListening()
-                    } catch (_: Exception) {}
-                }
+            }
+            viewModel.refreshWidgetProviderMapAsync()
+            if (isHighlightScreenActive && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                try {
+                    appWidgetHostState.value?.startListening()
+                } catch (_: Exception) {}
             }
             widgetUnlockGenerationState.intValue += 1
         } catch (_: Exception) {}
@@ -776,7 +819,9 @@ class MainActivity : ComponentActivity() {
                 viewModel.refreshApps()
             }
         } else {
-            viewModel.checkProfileStateAsync()
+            viewModel.checkProfileStateAsync {
+                mainHandler.post { widgetUnlockGenerationState.intValue += 1 }
+            }
             viewModel.prewarmActiveIcons()
         }
     }
@@ -790,6 +835,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    @SuppressLint("InlinedApi")
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         val prevConfig = lastConfiguration
@@ -800,12 +846,13 @@ class MainActivity : ComponentActivity() {
         val assetsChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             (diff == -1 || (diff and ActivityInfo.CONFIG_ASSETS_PATHS) != 0)
         if (uiModeChanged) {
-            enableEdgeToEdge()
+            applySystemBarStyle(computeIsDarkBackdrop())
             val shouldHideStatusBar = viewModel.hideStatusBar.value
             updateStatusBarVisibility(shouldHideStatusBar)
+            scheduleDelayedStatusBarUpdate(shouldHideStatusBar)
         }
         if (uiModeChanged || assetsChanged) {
-            viewModel.refreshDynamicWallpaperColor(this)
+            viewModel.refreshDynamicWallpaperColor(this, immediateFallback = true)
         }
 
         if (diff == -1 || (diff and ActivityInfo.CONFIG_LOCALE) != 0) {
@@ -818,6 +865,14 @@ class MainActivity : ComponentActivity() {
         if (diff == -1 || (diff and iconCacheMask) != 0) {
             viewModel.invalidateAllIconCaches()
         }
+
+        val widgetConfigMask = ActivityInfo.CONFIG_UI_MODE or
+            ActivityInfo.CONFIG_DENSITY or
+            ActivityInfo.CONFIG_FONT_SCALE or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ActivityInfo.CONFIG_ASSETS_PATHS else 0
+        if (appWidgetHost != null && (diff == -1 || (diff and widgetConfigMask) != 0)) {
+            widgetUnlockGenerationState.intValue += 1
+        }
     }
 
     override fun onDestroy() {
@@ -828,10 +883,9 @@ class MainActivity : ComponentActivity() {
             window.decorView.removeCallbacks(it)
             hideStatusBarRetryRunnable = null
         }
-        unlockReceiver?.let {
-            try { unregisterReceiver(it) } catch (_: Exception) {}
-            unlockReceiver = null
-        }
+        try {
+            unregisterReceiver(overlayReceiver)
+        } catch (_: Exception) {}
         try {
             unregisterReceiver(systemReceiver)
         } catch (_: Exception) {}
@@ -1073,7 +1127,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun computeIsDarkBackdrop(
+        isWallpaperDark: Boolean = viewModel.isWallpaperDark.value,
+        screenScrimAlpha: Float = viewModel.screenScrimAlpha.value,
+        screenScrimIsDark: Boolean = viewModel.screenScrimIsDark.value
+    ): Boolean {
+        return if (screenScrimAlpha >= 0.45f) screenScrimIsDark else isWallpaperDark
+    }
+
+    private fun applySystemBarStyle(isDarkBackdrop: Boolean) {
+        if (isDarkBackdrop) {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            )
+        } else {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                ),
+                navigationBarStyle = SystemBarStyle.light(
+                    android.graphics.Color.TRANSPARENT,
+                    android.graphics.Color.TRANSPARENT
+                )
+            )
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+    }
+
     private fun updateStatusBarVisibility(hide: Boolean) {
+        if (!hide) {
+            hideStatusBarRetryRunnable?.let {
+                window.decorView.removeCallbacks(it)
+                hideStatusBarRetryRunnable = null
+            }
+        }
         val decorView = window.decorView
         decorView.post {
             if (!isFinishing && !isDestroyed) {
@@ -1092,10 +1183,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleDelayedStatusBarUpdate(hide: Boolean) {
+        hideStatusBarRetryRunnable?.let {
+            window.decorView.removeCallbacks(it)
+            hideStatusBarRetryRunnable = null
+        }
         if (!hide) return
-        hideStatusBarRetryRunnable?.let { window.decorView.removeCallbacks(it) }
         val runnable = Runnable {
-            if (!isFinishing && !isDestroyed) {
+            hideStatusBarRetryRunnable = null
+            if (!isFinishing && !isDestroyed && viewModel.hideStatusBar.value) {
                 updateStatusBarVisibility(true)
             }
         }
@@ -1363,12 +1458,25 @@ private fun LauncherCompositionLocals(
 @Composable
 private fun StatusBarController(
     viewModel: LauncherViewModel,
-    onUpdateStatusBar: (Boolean) -> Unit
+    onUpdateStatusBar: (Boolean) -> Unit,
+    onApplySystemBarStyle: (Boolean) -> Unit
 ) {
     val hideStatusBar by viewModel.hideStatusBar.collectAsState()
+    val isWallpaperDark by viewModel.isWallpaperDark.collectAsState()
+    val screenScrimAlpha by viewModel.screenScrimAlpha.collectAsState()
+    val screenScrimIsDark by viewModel.screenScrimIsDark.collectAsState()
+    val isDarkBackdrop = if (screenScrimAlpha >= 0.45f) screenScrimIsDark else isWallpaperDark
+    val currentHideStatusBar by rememberUpdatedState(hideStatusBar)
     val currentOnUpdate by rememberUpdatedState(onUpdateStatusBar)
+    val currentOnApplyStyle by rememberUpdatedState(onApplySystemBarStyle)
     LaunchedEffect(hideStatusBar) {
         currentOnUpdate(hideStatusBar)
+    }
+    LaunchedEffect(isDarkBackdrop) {
+        currentOnApplyStyle(isDarkBackdrop)
+        if (currentHideStatusBar) {
+            currentOnUpdate(true)
+        }
     }
 }
 

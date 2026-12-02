@@ -96,6 +96,18 @@ fun SearchScreen(
 
     var widgetPickTarget by remember { mutableStateOf<WidgetPickTarget?>(null) }
 
+    LaunchedEffect(Unit) {
+        viewModel.resetRequest.collect {
+            widgetPickTarget = null
+        }
+    }
+
+    LaunchedEffect(enabled) {
+        if (!enabled) {
+            widgetPickTarget = null
+        }
+    }
+
     val onSelectWidgetFromPicker = dev.msbs.cyclauncher.widget.rememberWidgetBindHandler<WidgetPickTarget>(
         host = host,
         manager = manager,
@@ -133,7 +145,7 @@ fun SearchScreen(
             onPickWidget = { isLeft ->
                 widgetPickTarget = if (isLeft) WidgetPickTarget.WHEEL_LEFT else WidgetPickTarget.WHEEL_RIGHT
             },
-            visible = selectedLetter == null,
+            visible = enabled && selectedLetter == null,
             widgetUnlockGeneration = widgetUnlockGeneration,
             modifier = compartmentModifier
         )
@@ -162,6 +174,7 @@ fun SearchScreen(
             SideAlphabetSearchLayout(
                 viewModel = viewModel,
                 handSide = handSide,
+                enabled = enabled,
                 appWidgetHost = host,
                 appWidgetManager = manager,
                 widgetUnlockGeneration = widgetUnlockGeneration,
