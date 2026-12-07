@@ -27,7 +27,7 @@
 Cyclauncher is **not just yet another bicycle**. Built entirely with **Jetpack Compose**, it is designed from the ground up for comfortable one-handed navigation and instant app access. Daily workflows are streamlined through an ergonomic side alphabet grid, an alternative rectangular alphabet wheel with inertia physics, chromatic icon color search, interactive tag folders, adaptive Hue Angle Shift theming, and an expandable widget hub.
 
 > [!TIP]
-> **Latest Release (v1.1.0)**: Cyclauncher **v1.1.0** (Build 29) is out! Download the signed release APK directly from [GitHub Releases](https://github.com/msbluesnow/Cyclauncher/releases/tag/v1.1.0) or install via [F-Droid](https://f-droid.org/packages/dev.msbs.cyclauncher/).
+> **Latest Release (v1.2.0)**: Cyclauncher **v1.2.0** (Build 30) is out! Download the signed release APK directly from [GitHub Releases](https://github.com/msbluesnow/Cyclauncher/releases/tag/v1.2.0) or install via [F-Droid](https://f-droid.org/packages/dev.msbs.cyclauncher/).
 
 ## 📽️ Demo Showcases
 
@@ -148,6 +148,7 @@ A continuous, unified timeline of completed milestones and planned updates.
 <kbd>&nbsp;✓&nbsp;</kbd> <b>R8 Code Shrinking & Baseline Profiles</b> — Sub-2.5MB APK size and instant AOT cold starts.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.0.0 Stable Release Milestone</b> — Hardened memory stability, concurrency, full backup/restore, and ergonomic one-handed workflows.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.1.0 Dual Search Widgets &amp; Visual Polish</b> — Dual side-search widgets with drag split, swap, resize, and move controls, updated branding, and unified popup contrast.<br>
+<kbd>&nbsp;✓&nbsp;</kbd> <b>v1.2.0 Stability, Direct Boot &amp; ART Performance</b> — Hardened Direct Boot, multi-profile &amp; widget lifecycles, dynamic wallpaper accent persistence, valid ART Baseline Profiles, and backup/icon-cache reliability.<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>Tag Map</i> — Interactive tag map showing connections between applications and implementing quick tag-based navigation.<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>App Shortcuts</i> — Quick-launch actions like dialing specific contacts or opening deep-linked settings.<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>3D Hex Search Grid</i> — Immersive 3D application navigation styled as a rotatable hexagonal prism.<br>

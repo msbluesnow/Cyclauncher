@@ -1,0 +1,6 @@
+Major stability, Direct Boot, widget, and cold-start performance release.
+- Hardened Direct Boot, Work/Private Space profiles, and API 24 support.
+- Preserved dynamic wallpaper accent themes across reboots.
+- Unified widget host lifecycle; fixed hold-to-delete, drag reorder, and bounds.
+- Replaced baseline profile with valid ART HSPL rules and reduced idle UI work.
+- Safer backup/restore, locale sync, system icon shapes, and Coil icon caching.
