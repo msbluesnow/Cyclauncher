@@ -397,6 +397,7 @@
     <string name="toast_backup_import_new_tags">(%1$d neue Tags)</string>
     <string name="toast_backup_import_labels">%1$d Namen</string>
     <string name="toast_backup_import_favorites">%1$d Favoriten</string>
+    <string name="toast_backup_import_shortcuts">%1$d Verknüpfungen</string>
     <string name="toast_backup_import_settings">Einstellungen wiederhergestellt</string>
     <string name="toast_applied_tags">%1$d Tags auf %2$d Apps angewendet</string>
     <string name="toast_uninstaller_failed">Deinstallationsprogramm konnte nicht geöffnet werden</string>
@@ -428,5 +429,23 @@
     <string name="dialog_backup_favorites">Favoriten wiederherstellen: %1$d</string>
     <string name="dialog_backup_settings">Einstellungen wiederherstellen: %1$d</string>
     <string name="dialog_backup_char_mappings">Zeichenzuordnungen wiederherstellen: %1$d</string>
+    <string name="dialog_backup_pinned_shortcuts">Angeheftete Verknüpfungen wiederherstellen: %1$d</string>
     <string name="dialog_backup_more_tags">… und %1$d weitere</string>
+
+    <!-- App Shortcuts & Pinning -->
+    <string name="action_menu_pin_shortcut">Verknüpfung Anheften</string>
+    <string name="action_menu_unpin_shortcut">Verknüpfung Lösen</string>
+    <string name="action_menu_open_parent_app">App Öffnen</string>
+    <string name="pin_shortcut_dialog_title">Verknüpfung Anheften</string>
+    <string name="pin_shortcut_dialog_confirm">Anheften</string>
+    <string name="pin_shortcut_add_to_favorites">Zu Favoriten hinzufügen</string>
+    <string name="pin_shortcut_favorites_full_hint">Favoriten voll (max. 13) — verfügbar in Suche &amp; Tags</string>
+    <string name="toast_shortcut_pinned">„%1$s“ angeheftet</string>
+    <string name="toast_shortcut_pinned_favorites_full">„%1$s“ angeheftet (Favoriten voll — verfügbar in Suche &amp; Tags)</string>
+    <string name="toast_shortcut_unpinned">„%1$s“ gelöst</string>
+    <string name="toast_shortcut_pin_failed">Verknüpfung konnte nicht angeheftet werden</string>
+    <string name="toast_shortcut_disabled">Diese Verknüpfung ist deaktiviert</string>
+    <string name="toast_shortcut_unavailable">Verknüpfung ist nicht verfügbar</string>
+    <string name="toast_shortcut_unlock_device">Gerät entsperren, um Verknüpfung zu öffnen</string>
+    <string name="toast_shortcut_profile_paused">Profil aktivieren, um Verknüpfung zu öffnen</string>
 </resources>

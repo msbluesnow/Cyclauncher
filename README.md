@@ -56,6 +56,7 @@ Cyclauncher is **not just yet another bicycle**. Built entirely with **Jetpack C
 - **Ergonomic One-Handed Layout**: Complete interface mirroring for Left-Handed and Right-Handed use, placing all apps, controls, and search elements within natural thumb reach.
 - **Multi-Modal App Search**: Rapid app navigation via an ergonomic **Side Alphabet Grid** for instant one-handed scrubbing, an alternative **Rectangular Alphabet Wheel** (with inertia physics), a **Chromatic Color Search Palette** to filter apps by primary icon color (Red, Amber, Green, Blue, Purple, Rainbow, Monochrome), or instant **Text Search**.
 - **Tag Folder System & 2D Reordering**: Interactive tag folders with color accents, 2x2 live icon previews, proximity-aware popup menus, **2D drag-to-reorder** for both folder positions and apps within folders, and a sort dialog (by name / app count). Pin tag folders directly alongside favorite apps.
+- **Contextual & Pinned App Shortcuts**: Long-press any app for contextual dynamic and manifest shortcuts with inline pinning, plus themed `CONFIRM_PIN_SHORTCUT` support for PWAs and direct chats — fully integrated across **Favorites**, **Tags**, **Search**, and JSON backups with shaped parent-app mini-badges.
 - **Highlights Screen & Widgets**: Dedicated home screen panel showing daily app installs and updates overview, with a full **Widgets section** — add, resize, reconfigure, and remove Android widgets via a custom picker with search, expandable accordions, live previews, and an untagged apps drawer.
 - **Private Space & Work Profiles**: Native multi-profile support (Personal, Work, Private Space) with biometric lock/unlock toggles, private app installer shortcuts, and memory-isolated caching.
 - **Character & Symbol Mapping**: Comprehensive custom mapping engine to bind any symbol, emoji (🤗, 🎮...), or international alphabet letter (Cyrillic, Arabic, German/Nordic, Romance) to specific search index buckets (`A`–`Z`, `#`) with instant presets.
@@ -149,8 +150,8 @@ A continuous, unified timeline of completed milestones and planned updates.
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.0.0 Stable Release Milestone</b> — Hardened memory stability, concurrency, full backup/restore, and ergonomic one-handed workflows.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.1.0 Dual Search Widgets &amp; Visual Polish</b> — Dual side-search widgets with drag split, swap, resize, and move controls, updated branding, and unified popup contrast.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.2.0 Stability, Direct Boot &amp; ART Performance</b> — Hardened Direct Boot, multi-profile &amp; widget lifecycles, dynamic wallpaper accent persistence, valid ART Baseline Profiles, and backup/icon-cache reliability.<br>
+<kbd>&nbsp;✓&nbsp;</kbd> <b>App Shortcuts</b> — Contextual long-press app shortcuts, inline pinning, and external <code>CONFIRM_PIN_SHORTCUT</code> support for PWAs and chats with Favorites, Tags &amp; Search integration.<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>Tag Map</i> — Interactive tag map showing connections between applications and implementing quick tag-based navigation.<br>
-<kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>App Shortcuts</i> — Quick-launch actions like dialing specific contacts or opening deep-linked settings.<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>3D Hex Search Grid</i> — Immersive 3D application navigation styled as a rotatable hexagonal prism.<br>
 
 

@@ -398,6 +398,7 @@
     <string name="toast_backup_import_new_tags">(%1$d नए टैग)</string>
     <string name="toast_backup_import_labels">%1$d लेबल</string>
     <string name="toast_backup_import_favorites">%1$d पसंदीदा</string>
+    <string name="toast_backup_import_shortcuts">%1$d शॉर्टकट</string>
     <string name="toast_backup_import_settings">सेटिंग्स पुनर्स्थापित की गईं</string>
     <string name="toast_applied_tags">%2$d ऐप्स पर %1$d टैग लागू किए गए</string>
     <string name="toast_uninstaller_failed">अनइंस्टॉलर नहीं खोला जा सका</string>
@@ -429,5 +430,23 @@
     <string name="dialog_backup_favorites">पुनर्स्थापित करने के लिए पसंदीदा: %1$d</string>
     <string name="dialog_backup_settings">पुनर्स्थापित करने के लिए सेटिंग्स: %1$d</string>
     <string name="dialog_backup_char_mappings">पुनर्स्थापित करने के लिए अक्षर मैपिंग: %1$d</string>
+    <string name="dialog_backup_pinned_shortcuts">पुनर्स्थापित करने के लिए पिन किए गए शॉर्टकट: %1$d</string>
     <string name="dialog_backup_more_tags">… और %1$d अधिक</string>
+
+    <!-- App Shortcuts & Pinning -->
+    <string name="action_menu_pin_shortcut">शॉर्टकट पिन करें</string>
+    <string name="action_menu_unpin_shortcut">शॉर्टकट अनपिन करें</string>
+    <string name="action_menu_open_parent_app">ऐप खोलें</string>
+    <string name="pin_shortcut_dialog_title">शॉर्टकट पिन करें</string>
+    <string name="pin_shortcut_dialog_confirm">पिन करें</string>
+    <string name="pin_shortcut_add_to_favorites">पसंदीदा में जोड़ें</string>
+    <string name="pin_shortcut_favorites_full_hint">पसंदीदा भरा हुआ है (अधिकतम 13) — खोज और टैग में उपलब्ध होगा</string>
+    <string name="toast_shortcut_pinned">\"%1$s\" पिन किया गया</string>
+    <string name="toast_shortcut_pinned_favorites_full">\"%1$s\" पिन किया गया (पसंदीदा भरा — खोज और टैग में उपलब्ध)</string>
+    <string name="toast_shortcut_unpinned">\"%1$s\" अनपिन किया गया</string>
+    <string name="toast_shortcut_pin_failed">शॉर्टकट पिन नहीं किया जा सका</string>
+    <string name="toast_shortcut_disabled">यह शॉर्टकट अक्षम है</string>
+    <string name="toast_shortcut_unavailable">शॉर्टकट उपलब्ध नहीं है</string>
+    <string name="toast_shortcut_unlock_device">शॉर्टकट खोलने के लिए डिवाइस अनलॉक करें</string>
+    <string name="toast_shortcut_profile_paused">शॉर्टकट खोलने के लिए प्रोफ़ाइल चालू करें</string>
 </resources>

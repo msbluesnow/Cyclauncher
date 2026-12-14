@@ -397,6 +397,7 @@
     <string name="toast_backup_import_new_tags">(%1$d etiquetas nuevas)</string>
     <string name="toast_backup_import_labels">%1$d nombres</string>
     <string name="toast_backup_import_favorites">%1$d favoritos</string>
+    <string name="toast_backup_import_shortcuts">%1$d accesos directos</string>
     <string name="toast_backup_import_settings">Ajustes restaurados</string>
     <string name="toast_applied_tags">Aplicadas %1$d etiquetas a %2$d aplicaciones</string>
     <string name="toast_uninstaller_failed">No se pudo abrir el desinstalador</string>
@@ -428,5 +429,23 @@
     <string name="dialog_backup_favorites">Favoritos a restaurar: %1$d</string>
     <string name="dialog_backup_settings">Ajustes a restaurar: %1$d</string>
     <string name="dialog_backup_char_mappings">Mapeos de caracteres a restaurar: %1$d</string>
+    <string name="dialog_backup_pinned_shortcuts">Accesos directos anclados a restaurar: %1$d</string>
     <string name="dialog_backup_more_tags">… y %1$d más</string>
+
+    <!-- App Shortcuts & Pinning -->
+    <string name="action_menu_pin_shortcut">Anclar acceso directo</string>
+    <string name="action_menu_unpin_shortcut">Desanclar Acceso Directo</string>
+    <string name="action_menu_open_parent_app">Abrir App</string>
+    <string name="pin_shortcut_dialog_title">Anclar Acceso Directo</string>
+    <string name="pin_shortcut_dialog_confirm">Anclar</string>
+    <string name="pin_shortcut_add_to_favorites">Añadir a Favoritos</string>
+    <string name="pin_shortcut_favorites_full_hint">Favoritos llenos (máx. 13) — estará disponible en Búsqueda y Etiquetas</string>
+    <string name="toast_shortcut_pinned">Se ancló «%1$s»</string>
+    <string name="toast_shortcut_pinned_favorites_full">Se ancló «%1$s» (Favoritos llenos — disponible en Búsqueda y Etiquetas)</string>
+    <string name="toast_shortcut_unpinned">Se desancló «%1$s»</string>
+    <string name="toast_shortcut_pin_failed">No se pudo anclar el acceso directo</string>
+    <string name="toast_shortcut_disabled">Este acceso directo está desactivado</string>
+    <string name="toast_shortcut_unavailable">El acceso directo no está disponible</string>
+    <string name="toast_shortcut_unlock_device">Desbloquea el dispositivo para abrir el acceso directo</string>
+    <string name="toast_shortcut_profile_paused">Activa el perfil para abrir el acceso directo</string>
 </resources>

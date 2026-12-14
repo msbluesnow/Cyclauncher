@@ -395,6 +395,7 @@
     <string name="toast_backup_import_new_tags">(новых тегов: %1$d)</string>
     <string name="toast_backup_import_labels">ярлыков: %1$d</string>
     <string name="toast_backup_import_favorites">избранных: %1$d</string>
+    <string name="toast_backup_import_shortcuts">закреплённых ярлыков: %1$d</string>
     <string name="toast_backup_import_settings">Настройки восстановлены</string>
     <string name="toast_applied_tags">Применено %1$d тегов к %2$d приложениям</string>
     <string name="toast_uninstaller_failed">Не удалось открыть удаление приложения</string>
@@ -426,5 +427,23 @@
     <string name="dialog_backup_favorites">Избранных элементов: %1$d</string>
     <string name="dialog_backup_settings">Настроек для восстановления: %1$d</string>
     <string name="dialog_backup_char_mappings">Сопоставлений символов: %1$d</string>
+    <string name="dialog_backup_pinned_shortcuts">Закреплённых ярлыков: %1$d</string>
     <string name="dialog_backup_more_tags">… и ещё %1$d</string>
+
+    <!-- App Shortcuts & Pinning -->
+    <string name="action_menu_pin_shortcut">Закрепить ярлык</string>
+    <string name="action_menu_unpin_shortcut">Открепить ярлык</string>
+    <string name="action_menu_open_parent_app">Открыть приложение</string>
+    <string name="pin_shortcut_dialog_title">Закрепить ярлык</string>
+    <string name="pin_shortcut_dialog_confirm">Закрепить</string>
+    <string name="pin_shortcut_add_to_favorites">Добавить в избранное</string>
+    <string name="pin_shortcut_favorites_full_hint">Избранное заполнено (макс. 13) — будет доступно в Поиске и тегах</string>
+    <string name="toast_shortcut_pinned">Ярлык «%1$s» закреплён</string>
+    <string name="toast_shortcut_pinned_favorites_full">Ярлык «%1$s» закреплён (Избранное заполнено — доступно в Поиске и тегах)</string>
+    <string name="toast_shortcut_unpinned">Ярлык «%1$s» откреплён</string>
+    <string name="toast_shortcut_pin_failed">Не удалось закрепить ярлык</string>
+    <string name="toast_shortcut_disabled">Этот ярлык отключён</string>
+    <string name="toast_shortcut_unavailable">Ярлык недоступен</string>
+    <string name="toast_shortcut_unlock_device">Разблокируйте устройство, чтобы открыть ярлык</string>
+    <string name="toast_shortcut_profile_paused">Включите профиль, чтобы открыть ярлык</string>
 </resources>

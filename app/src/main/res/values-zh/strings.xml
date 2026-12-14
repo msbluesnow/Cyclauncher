@@ -397,6 +397,7 @@
     <string name="toast_backup_import_new_tags">（%1$d 个新标签）</string>
     <string name="toast_backup_import_labels">%1$d 个自定义名称</string>
     <string name="toast_backup_import_favorites">%1$d 个收藏应用</string>
+    <string name="toast_backup_import_shortcuts">%1$d 个快捷方式</string>
     <string name="toast_backup_import_settings">设置已恢复</string>
     <string name="toast_applied_tags">已将 %1$d 个标签应用到 %2$d 个应用</string>
     <string name="toast_uninstaller_failed">无法打开应用卸载界面</string>
@@ -428,5 +429,23 @@
     <string name="dialog_backup_favorites">将恢复的收藏：%1$d</string>
     <string name="dialog_backup_settings">将恢复的设置：%1$d</string>
     <string name="dialog_backup_char_mappings">将恢复的字符映射：%1$d</string>
+    <string name="dialog_backup_pinned_shortcuts">将恢复的已固定快捷方式：%1$d</string>
     <string name="dialog_backup_more_tags">… 还有 %1$d 个</string>
+
+    <!-- App Shortcuts & Pinning -->
+    <string name="action_menu_pin_shortcut">固定快捷方式</string>
+    <string name="action_menu_unpin_shortcut">取消固定快捷方式</string>
+    <string name="action_menu_open_parent_app">打开应用</string>
+    <string name="pin_shortcut_dialog_title">固定快捷方式</string>
+    <string name="pin_shortcut_dialog_confirm">固定</string>
+    <string name="pin_shortcut_add_to_favorites">添加到收藏</string>
+    <string name="pin_shortcut_favorites_full_hint">收藏夹已满（最多 13 项）— 可在搜索与标签中使用</string>
+    <string name="toast_shortcut_pinned">已固定“%1$s”</string>
+    <string name="toast_shortcut_pinned_favorites_full">已固定“%1$s”（收藏夹已满 — 可在搜索与标签中使用）</string>
+    <string name="toast_shortcut_unpinned">已取消固定“%1$s”</string>
+    <string name="toast_shortcut_pin_failed">无法固定快捷方式</string>
+    <string name="toast_shortcut_disabled">此快捷方式已禁用</string>
+    <string name="toast_shortcut_unavailable">快捷方式不可用</string>
+    <string name="toast_shortcut_unlock_device">请解锁设备以打开快捷方式</string>
+    <string name="toast_shortcut_profile_paused">请开启工作/隐私资料以打开快捷方式</string>
 </resources>

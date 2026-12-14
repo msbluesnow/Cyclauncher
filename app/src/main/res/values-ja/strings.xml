@@ -398,6 +398,7 @@
     <string name="toast_backup_import_new_tags">（%1$d件の新規タグ）</string>
     <string name="toast_backup_import_labels">%1$d件のラベル</string>
     <string name="toast_backup_import_favorites">%1$d件のお気に入り</string>
+    <string name="toast_backup_import_shortcuts">%1$d件のショートカット</string>
     <string name="toast_backup_import_settings">設定を復元しました</string>
     <string name="toast_applied_tags">%2$d個のアプリに%1$d個のタグを適用しました</string>
     <string name="toast_uninstaller_failed">アンインストーラーを開けませんでした</string>
@@ -429,5 +430,23 @@
     <string name="dialog_backup_favorites">復元するお気に入り：%1$d件</string>
     <string name="dialog_backup_settings">復元する設定：%1$d件</string>
     <string name="dialog_backup_char_mappings">復元する文字マッピング：%1$d件</string>
+    <string name="dialog_backup_pinned_shortcuts">復元するピン留めショートカット：%1$d件</string>
     <string name="dialog_backup_more_tags">… 他%1$d件</string>
+
+    <!-- App Shortcuts & Pinning -->
+    <string name="action_menu_pin_shortcut">ショートカットをピン留め</string>
+    <string name="action_menu_unpin_shortcut">ショートカットのピン留めを解除</string>
+    <string name="action_menu_open_parent_app">アプリを開く</string>
+    <string name="pin_shortcut_dialog_title">ショートカットをピン留め</string>
+    <string name="pin_shortcut_dialog_confirm">ピン留め</string>
+    <string name="pin_shortcut_add_to_favorites">お気に入りに追加</string>
+    <string name="pin_shortcut_favorites_full_hint">お気に入りがいっぱいです（最大13件）— 検索とタグから利用できます</string>
+    <string name="toast_shortcut_pinned">「%1$s」をピン留めしました</string>
+    <string name="toast_shortcut_pinned_favorites_full">「%1$s」をピン留めしました（お気に入り上限のため検索とタグに保存）</string>
+    <string name="toast_shortcut_unpinned">「%1$s」のピン留めを解除しました</string>
+    <string name="toast_shortcut_pin_failed">ショートカットをピン留めできませんでした</string>
+    <string name="toast_shortcut_disabled">このショートカットは無効です</string>
+    <string name="toast_shortcut_unavailable">ショートカットを利用できません</string>
+    <string name="toast_shortcut_unlock_device">ショートカットを開くには端末のロックを解除してください</string>
+    <string name="toast_shortcut_profile_paused">ショートカットを開くにはプロファイルをオンにしてください</string>
 </resources>
