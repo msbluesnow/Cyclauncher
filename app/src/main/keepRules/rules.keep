@@ -10,3 +10,8 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# Android API 25/26 App Shortcuts classes isolated inside @RequiresApi helpers (minSdk = 24)
+-dontwarn android.content.pm.ShortcutInfo
+-dontwarn android.content.pm.LauncherApps$ShortcutQuery
+-dontwarn android.content.pm.LauncherApps$PinItemRequest

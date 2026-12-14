@@ -9,10 +9,14 @@ import dev.msbs.cyclauncher.utils.isUserUnlockedSafe
 import dev.msbs.cyclauncher.data.AutoTagsPreview
 import dev.msbs.cyclauncher.data.TagsBackupPreview
 import dev.msbs.cyclauncher.model.AppInfo
+import dev.msbs.cyclauncher.model.AppShortcut
 import dev.msbs.cyclauncher.model.ProfileType
 import dev.msbs.cyclauncher.model.FavoriteItem
 import dev.msbs.cyclauncher.model.HighlightSection
+import dev.msbs.cyclauncher.model.PinnedShortcutRecord
+import dev.msbs.cyclauncher.model.ShortcutKey
 import dev.msbs.cyclauncher.model.Tag
+import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.icons.IconPackInfo
 import dev.msbs.cyclauncher.icons.IconPackManager
 import dev.msbs.cyclauncher.ui.theme.AccentColor
@@ -38,6 +42,8 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.TextAlign
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
@@ -45,6 +51,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import org.json.JSONArray
@@ -52,6 +59,7 @@ import org.json.JSONObject
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -109,6 +117,18 @@ enum class SearchMethod { WHEEL, SIDE_ALPHABET, TEXT }
  * Content to display above the alphabet grid in the side search layout.
  */
 enum class SideAlphabetSlotMode { HISTORY, WIDGET, DISABLED }
+
+/**
+ * Immutable UI snapshot for an open `AppActionMenu`, including pre-resolved contextual app shortcuts
+ * so menu height never mutates while visible.
+ */
+@Immutable
+data class ActionMenuUiState(
+    val app: AppInfo,
+    val offset: Offset,
+    val source: String,
+    val contextualShortcuts: List<AppShortcut> = emptyList()
+)
 
 /**
  * Main ViewModel for the launcher, exposing state, settings, search, and app actions.
@@ -173,12 +193,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appColorManager.flushPendingWrites()
     }
 
-    private val actionsManager = AppActionsManager(safeContext)
+    private val actionsManager = AppActionsManager.getInstance(application)
     private val appColorManager = AppColorManager(safeContext)
+    private val myUserSerial: Long by lazy {
+        ShortcutHelper.resolveUserSerial(safeContext, Process.myUserHandle()).coerceAtLeast(0L)
+    }
 
     val appColors: StateFlow<Map<String, AppColorBucket>> = appColorManager.appColors
 
     private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
+
+    private val _actionMenuState = MutableStateFlow<ActionMenuUiState?>(null)
+    val actionMenuState: StateFlow<ActionMenuUiState?> = _actionMenuState.asStateFlow()
+
+    val pinnedShortcuts: StateFlow<Map<String, PinnedShortcutRecord>> = actionsManager.pinnedShortcuts
+    val pinnedShortcutKeys: StateFlow<Set<String>> = actionsManager.pinnedShortcuts
+        .map { it.keys }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, actionsManager.pinnedShortcuts.value.keys)
     
     private val _selectedLetter = MutableStateFlow<Char?>(null)
     val selectedLetter: StateFlow<Char?> = _selectedLetter
@@ -340,6 +371,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     @Volatile
     private var hasSettledWallpaperTheme: Boolean = false
     private var prewarmJob: Job? = null
+    private var actionMenuJob: Job? = null
+    private var reconcileShortcutsJob: Job? = null
     private var privateLoadJob: Job? = null
     private val workLoadJobs = mutableMapOf<UserHandle, Job>()
     private val profileJobsLock = Any()
@@ -511,6 +544,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         if (lastLoadedLocale != null && lastLoadedLocale != currentLocale) {
             lastLoadedLocale = currentLocale
+            ShortcutHelper.invalidateAllContextualCaches()
             invalidateWidgetGroupsCache()
             refreshApps(force = true)
         }
@@ -602,6 +636,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isUnlockIconPackLoading = false
                 }
                 refreshApps(force = true)
+                reconcilePinnedShortcutsAsync()
                 completed = true
             } finally {
                 if (!completed) {
@@ -648,12 +683,52 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val suffixes = mutableListOf(user.hashCode().toString())
         if (serial >= 0L) {
             suffixes.add(serial.toString())
+            ShortcutHelper.invalidateContextualCacheForProfile(serial)
         }
         appColorManager.removeProfileKeys(suffixes)
         try {
-            val imageLoader = coil3.SingletonImageLoader.get(getApplication())
+            val app = getApplication<Application>()
+            val imageLoader = coil3.SingletonImageLoader.get(app)
             dev.msbs.cyclauncher.coil.AppIconFetcher.evictProfileIcons(imageLoader, suffixes)
+            ShortcutHelper.evictShortcutMemoryCacheByTokens(app, suffixes)
         } catch (_: Exception) {}
+    }
+
+    private fun evictWorkProfileData(user: UserHandle, userManager: UserManager?) {
+        val serial = profileSerialCache[user] ?: try {
+            userManager?.getSerialNumberForUser(user) ?: -1L
+        } catch (_: Throwable) {
+            -1L
+        }
+        val suffixes = mutableListOf(user.hashCode().toString())
+        if (serial >= 0L) {
+            suffixes.add(serial.toString())
+            ShortcutHelper.invalidateContextualCacheForProfile(serial)
+        }
+        try {
+            val app = getApplication<Application>()
+            val imageLoader = coil3.SingletonImageLoader.get(app)
+            dev.msbs.cyclauncher.coil.AppIconFetcher.evictProfileIcons(imageLoader, suffixes)
+            ShortcutHelper.evictShortcutMemoryCacheByTokens(app, suffixes)
+        } catch (_: Exception) {}
+    }
+
+    fun onProfileRemoved(user: UserHandle) {
+        val serial = profileSerialCache.remove(user) ?: ShortcutHelper.resolveUserSerial(safeContext, user)
+        onProfileAddedOrRemoved()
+        if (user == Process.myUserHandle() || serial < 0L) return
+        viewModelScope.launch(Dispatchers.IO) {
+            ShortcutHelper.invalidateContextualCacheForProfile(serial)
+            actionsManager.removeProfileShortcuts(serial)
+            val tokens = listOf(serial.toString(), user.hashCode().toString())
+            appColorManager.removeProfileKeys(tokens)
+            try {
+                val app = getApplication<Application>()
+                val imageLoader = coil3.SingletonImageLoader.get(app)
+                dev.msbs.cyclauncher.coil.AppIconFetcher.evictProfileIcons(imageLoader, tokens)
+                ShortcutHelper.evictShortcutMemoryCacheByTokens(app, tokens)
+            } catch (_: Exception) {}
+        }
     }
 
     private suspend fun reloadIconPackForSecondaryProfileChange() {
@@ -746,14 +821,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         invalidateWidgetGroupsCache()
                         refreshWidgetProviderMap()
                         bumpWidgetLockStateVersion()
-                        val keysToPrewarm = loaded.map { it.componentKey }
+                        val privateShortcuts = buildUnlockedShortcutAppsForProfile(ProfileType.PRIVATE, user, loaded)
+                        val keysToPrewarm = (loaded + privateShortcuts).map { it.componentKey }
                         prewarmIcons(keysToPrewarm)
                         appColorManager.indexApps(
                             scope = viewModelScope,
-                            apps = loaded,
+                            apps = loaded + privateShortcuts,
                             iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
                             pruneMissing = false
                         )
+                        reconcilePinnedShortcutsAsync()
                     }
                     privateLoadJob = job
                     jobToStart = job
@@ -778,6 +855,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 updateCombinedApps()
                 invalidateWidgetGroupsCache()
+                evictWorkProfileData(user, userManager)
             } else {
                 val eventGen: Long
                 val jobToStart: Job
@@ -803,12 +881,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         invalidateWidgetGroupsCache()
                         refreshWidgetProviderMap()
                         bumpWidgetLockStateVersion()
+                        val workShortcuts = buildUnlockedShortcutAppsForProfile(ProfileType.WORK, user, loaded)
                         appColorManager.indexApps(
                             scope = viewModelScope,
-                            apps = loaded,
+                            apps = loaded + workShortcuts,
                             iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
                             pruneMissing = false
                         )
+                        reconcilePinnedShortcutsAsync()
                     }
                     workLoadJobs[user] = job
                     jobToStart = job
@@ -883,6 +963,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     }
                     updateCombinedApps()
                     invalidateWidgetGroupsCache()
+                    for (removed in removedWorkUsers) {
+                        evictWorkProfileData(removed, userManager)
+                    }
                     stateChanged = true
                 }
                 for (workUser in currentWorkProfiles) {
@@ -994,6 +1077,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val historyScrollToBottomTrigger: StateFlow<Long> = _historyScrollToBottomTrigger
 
     fun requestReset() {
+        dismissActionMenu()
         _autoTagsPreview.value = null
         _tagsBackupPreview.value = null
         if (_isTempTextSearch.value) {
@@ -1009,8 +1093,408 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _historyScrollToBottomTrigger.value = System.currentTimeMillis()
     }
 
-    val apps: StateFlow<List<AppInfo>> = combine(_apps, actionsManager.customLabels, actionsManager.customCharMappings) { all, customLabels, customMappings ->
-        val mapped = all.map { app ->
+    /**
+     * Opens `AppActionMenu` for [app] at [offset], resolving contextual app shortcuts off the main thread
+     * with an in-memory cache fast path and a bounded `45ms` pre-open IO timeout to prevent layout jumps.
+     */
+    fun openActionMenu(app: AppInfo, offset: Offset, source: String) {
+        actionMenuJob?.cancel()
+        actionMenuJob = null
+
+        if (app.isPinnedShortcut) {
+            _actionMenuState.value = ActionMenuUiState(
+                app = app,
+                offset = offset,
+                source = source,
+                contextualShortcuts = emptyList()
+            )
+            return
+        }
+
+        val cached = ShortcutHelper.getCachedContextualShortcuts(
+            context = safeContext,
+            packageName = app.packageName,
+            activityName = app.activityName,
+            userHandle = app.userHandle
+        )
+        if (cached != null) {
+            _actionMenuState.value = ActionMenuUiState(
+                app = app,
+                offset = offset,
+                source = source,
+                contextualShortcuts = cached
+            )
+            return
+        }
+
+        actionMenuJob = viewModelScope.launch(Dispatchers.Main.immediate) {
+            val queryDeferred = viewModelScope.async(Dispatchers.IO) {
+                ShortcutHelper.queryContextualShortcuts(
+                    context = safeContext,
+                    packageName = app.packageName,
+                    activityName = app.activityName,
+                    userHandle = app.userHandle
+                )
+            }
+            val shortcuts = withTimeoutOrNull(45L) { queryDeferred.await() } ?: emptyList()
+            if (isActive) {
+                _actionMenuState.value = ActionMenuUiState(
+                    app = app,
+                    offset = offset,
+                    source = source,
+                    contextualShortcuts = shortcuts
+                )
+            }
+        }
+    }
+
+    fun dismissActionMenu() {
+        actionMenuJob?.cancel()
+        actionMenuJob = null
+        _actionMenuState.value = null
+    }
+
+    fun getPinnedShortcut(shortcutKey: String): PinnedShortcutRecord? {
+        return actionsManager.getPinnedShortcut(shortcutKey)
+    }
+
+    /**
+     * Toggles the pinned state of a contextual [shortcut] in-place (used by the PushPin button inside `AppActionMenu`).
+     */
+    fun togglePinShortcut(shortcut: AppShortcut) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (actionsManager.isPinnedShortcut(shortcut.shortcutKey)) {
+                unpinShortcutInternal(shortcut.shortcutKey)
+                return@launch
+            }
+
+            val targetUser = ShortcutHelper.resolveUserHandleForSerial(safeContext, shortcut.userSerialNumber)
+            if (targetUser == null ||
+                !ShortcutHelper.isProfileAvailableForShortcuts(safeContext, targetUser) ||
+                !ShortcutHelper.hasShortcutHostPermissionSafe(safeContext)
+            ) {
+                showToastRes(R.string.toast_shortcut_pin_failed)
+                return@launch
+            }
+
+            val existingIds = actionsManager.getPinnedShortcutIdsForPackage(shortcut.userSerialNumber, shortcut.packageName)
+            val pinnedInOs = ShortcutHelper.syncOsPinnedShortcutsForPackage(
+                context = safeContext,
+                packageName = shortcut.packageName,
+                userHandle = targetUser,
+                persistedDesiredIds = existingIds,
+                addedId = shortcut.shortcutId
+            )
+            if (!pinnedInOs) {
+                showToastRes(R.string.toast_shortcut_pin_failed)
+                return@launch
+            }
+
+            val live = ShortcutHelper.queryShortcutMetadata(
+                context = safeContext,
+                packageName = shortcut.packageName,
+                shortcutId = shortcut.shortcutId,
+                userHandle = targetUser
+            )
+            val record = PinnedShortcutRecord(
+                shortcutKey = shortcut.shortcutKey,
+                packageName = shortcut.packageName,
+                shortcutId = shortcut.shortcutId,
+                userSerialNumber = shortcut.userSerialNumber,
+                profileType = shortcut.profileType,
+                shortLabel = live?.shortLabel ?: shortcut.shortLabel,
+                longLabel = live?.longLabel ?: shortcut.longLabel,
+                parentActivityName = live?.parentActivityName,
+                isEnabled = live?.isEnabled ?: true,
+                disabledMessage = live?.disabledMessage,
+                pinnedAtMillis = System.currentTimeMillis()
+            )
+            val persistResult = actionsManager.pinShortcutRecord(record, addToFavorites = true)
+
+            val projected = projectSingleShortcutToAppInfo(
+                record = record,
+                installedApps = _apps.value,
+                customLabels = actionsManager.customLabels.value,
+                customMappings = actionsManager.customCharMappings.value,
+                resolvedUserHandle = targetUser
+            )
+            if (safeContext.isUserUnlockedSafe()) {
+                appColorManager.indexApps(
+                    scope = viewModelScope,
+                    apps = listOf(projected),
+                    iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
+                    pruneMissing = false
+                )
+            }
+            prewarmIcons(listOf(record.shortcutKey))
+
+            if (persistResult.favoritesFull) {
+                showToastRes(R.string.toast_shortcut_pinned_favorites_full, persistResult.displayLabel)
+            } else {
+                showToastRes(R.string.toast_shortcut_pinned, persistResult.displayLabel)
+            }
+        }
+    }
+
+    /**
+     * Permanently unpins a shortcut from storage, Favorites, History, Tags, Colors, Coil cache,
+     * and reconciles the OS pinned shortcut set for `(packageName, user)`.
+     */
+    fun unpinShortcut(shortcutKey: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            unpinShortcutInternal(shortcutKey)
+        }
+    }
+
+    private fun unpinShortcutInternal(shortcutKey: String) {
+        val displayLabel = actionsManager.customLabels.value[shortcutKey]?.takeIf { it.isNotBlank() }
+            ?: actionsManager.getPinnedShortcut(shortcutKey)?.shortLabel
+        val removed = actionsManager.unpinShortcutRecord(shortcutKey) ?: return
+
+        appColorManager.removeKey(shortcutKey)
+        ShortcutHelper.evictShortcutMemoryCache(getApplication(), shortcutKey = shortcutKey)
+
+        val remainingIds = actionsManager.getPinnedShortcutIdsForPackage(removed.userSerialNumber, removed.packageName)
+        val targetUser = ShortcutHelper.resolveUserHandleForSerial(safeContext, removed.userSerialNumber)
+        if (targetUser != null) {
+            ShortcutHelper.syncOsPinnedShortcutsForPackage(
+                context = safeContext,
+                packageName = removed.packageName,
+                userHandle = targetUser,
+                persistedDesiredIds = remainingIds,
+                removedId = removed.shortcutId
+            )
+        }
+
+        showToastRes(R.string.toast_shortcut_unpinned, displayLabel ?: removed.shortLabel)
+    }
+
+    /**
+     * Handles `LauncherApps.Callback.onShortcutsChanged` off-thread: invalidates caches, refreshes
+     * live metadata for pinned shortcuts belonging to `(packageName, user)`, and re-indexes colors.
+     */
+    fun onShortcutsChanged(packageName: String, user: UserHandle) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val refreshed = ShortcutHelper.handleShortcutsChanged(
+                context = app,
+                packageName = packageName,
+                userHandle = user,
+                actionsManager = actionsManager,
+                appColorManager = appColorManager
+            )
+            if (refreshed && safeContext.isUserUnlockedSafe() && ShortcutHelper.isProfileAvailableForShortcuts(safeContext, user)) {
+                val serial = ShortcutHelper.resolveUserSerial(safeContext, user)
+                if (serial >= 0L) {
+                    val records = actionsManager.getPinnedShortcutsForPackage(serial, packageName)
+                    if (records.isNotEmpty()) {
+                        val installed = _apps.value
+                        val customLabels = actionsManager.customLabels.value
+                        val customMappings = actionsManager.customCharMappings.value
+                        val projected = records.map { rec ->
+                            projectSingleShortcutToAppInfo(rec, installed, customLabels, customMappings, user)
+                        }
+                        appColorManager.indexApps(
+                            scope = viewModelScope,
+                            apps = projected,
+                            iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
+                            pruneMissing = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Reconciles all persisted pinned shortcuts against live OS state on `Dispatchers.IO`.
+     */
+    fun reconcilePinnedShortcutsAsync() {
+        reconcileShortcutsJob?.cancel()
+        reconcileShortcutsJob = viewModelScope.launch(Dispatchers.IO) {
+            if (!safeContext.isUserUnlockedSafe()) return@launch
+            ShortcutHelper.reconcileAllPinnedShortcuts(
+                context = safeContext,
+                actionsManager = actionsManager,
+                activePrivateUser = _privateSpaceUser.value,
+                isPrivateSpaceLocked = _isPrivateSpaceLocked.value,
+                onRemovedKeys = { removedKeys ->
+                    appColorManager.removeKeys(removedKeys)
+                    val app = getApplication<Application>()
+                    for (key in removedKeys) {
+                        ShortcutHelper.evictShortcutMemoryCache(app, shortcutKey = key)
+                    }
+                }
+            )
+        }
+    }
+
+    private fun projectSingleShortcutToAppInfo(
+        record: PinnedShortcutRecord,
+        installedApps: List<AppInfo>,
+        customLabels: Map<String, String>,
+        customMappings: Map<String, Char>,
+        resolvedUserHandle: UserHandle
+    ): AppInfo {
+        val effectiveLabel = customLabels[record.shortcutKey]?.takeIf { it.isNotBlank() } ?: record.shortLabel
+        val symbol = extractFirstSymbol(effectiveLabel)
+        val searchChar = mapToSearchChar(symbol, customMappings)
+        val parentAppLabel = installedApps.firstOrNull {
+            !it.isPinnedShortcut && it.profileType == record.profileType && it.packageName == record.packageName
+        }?.label ?: installedApps.firstOrNull {
+            !it.isPinnedShortcut && it.packageName == record.packageName
+        }?.label
+        return AppInfo(
+            label = effectiveLabel,
+            packageName = record.packageName,
+            activityName = "",
+            iconKey = record.shortcutKey,
+            searchChar = searchChar,
+            userHandle = resolvedUserHandle,
+            userSerialNumber = record.userSerialNumber,
+            profileType = record.profileType,
+            firstInstallTime = 0L,
+            lastUpdateTime = 0L,
+            firstSymbol = symbol,
+            shortcutId = record.shortcutId,
+            shortcutKey = record.shortcutKey,
+            parentActivityName = record.parentActivityName,
+            isEnabled = record.isEnabled,
+            disabledMessage = record.disabledMessage,
+            parentAppLabel = parentAppLabel
+        )
+    }
+
+    private fun projectVisiblePinnedShortcuts(
+        installedApps: List<AppInfo>,
+        pinnedMap: Map<String, PinnedShortcutRecord>,
+        isPrivateLocked: Boolean,
+        privateUser: UserHandle?,
+        customLabels: Map<String, String>,
+        customMappings: Map<String, Char>,
+        unlockedOnly: Boolean = false
+    ): List<AppInfo> {
+        if (pinnedMap.isEmpty()) return emptyList()
+        val myUser = Process.myUserHandle()
+        val serialToUser = HashMap<Long, UserHandle>()
+        serialToUser[myUserSerial] = myUser
+        for ((handle, serial) in profileSerialCache) {
+            if (serial >= 0L) serialToUser[serial] = handle
+        }
+        val parentLabelByProfilePkg = HashMap<Pair<ProfileType, String>, String>(installedApps.size)
+        val parentLabelByPkg = HashMap<String, String>(installedApps.size)
+        for (app in installedApps) {
+            if (app.isPinnedShortcut) continue
+            parentLabelByProfilePkg.putIfAbsent(app.profileType to app.packageName, app.label)
+            parentLabelByPkg.putIfAbsent(app.packageName, app.label)
+            if (app.userSerialNumber >= 0L) {
+                serialToUser.putIfAbsent(app.userSerialNumber, app.userHandle)
+            }
+        }
+
+        val unlockedSecondarySerials = activeUnlockedProfileSerials
+        val isPrimaryUnlocked = if (unlockedOnly) safeContext.isUserUnlockedSafe() else true
+        val projected = ArrayList<AppInfo>(pinnedMap.size)
+
+        for (record in pinnedMap.values) {
+            if (record.profileType == ProfileType.PRIVATE) {
+                if (isPrivateLocked || privateUser == null) continue
+            }
+            if (unlockedOnly) {
+                when (record.profileType) {
+                    ProfileType.PERSONAL -> if (!isPrimaryUnlocked) continue
+                    ProfileType.WORK -> if (record.userSerialNumber !in unlockedSecondarySerials) continue
+                    ProfileType.PRIVATE -> if (isPrivateLocked || privateUser == null) continue
+                }
+            }
+
+            val resolvedUser = when (record.profileType) {
+                ProfileType.PERSONAL -> myUser
+                ProfileType.PRIVATE -> privateUser ?: continue
+                ProfileType.WORK -> serialToUser[record.userSerialNumber]
+                    ?: ShortcutHelper.resolveUserHandleForSerial(safeContext, record.userSerialNumber)
+                    ?: continue
+            }
+
+            val effectiveLabel = customLabels[record.shortcutKey]?.takeIf { it.isNotBlank() } ?: record.shortLabel
+            val symbol = extractFirstSymbol(effectiveLabel)
+            val searchChar = mapToSearchChar(symbol, customMappings)
+            val parentLabel = parentLabelByProfilePkg[record.profileType to record.packageName]
+                ?: parentLabelByPkg[record.packageName]
+
+            projected.add(
+                AppInfo(
+                    label = effectiveLabel,
+                    packageName = record.packageName,
+                    activityName = "",
+                    iconKey = record.shortcutKey,
+                    searchChar = searchChar,
+                    userHandle = resolvedUser,
+                    userSerialNumber = record.userSerialNumber,
+                    profileType = record.profileType,
+                    firstInstallTime = 0L,
+                    lastUpdateTime = 0L,
+                    firstSymbol = symbol,
+                    shortcutId = record.shortcutId,
+                    shortcutKey = record.shortcutKey,
+                    parentActivityName = record.parentActivityName,
+                    isEnabled = record.isEnabled,
+                    disabledMessage = record.disabledMessage,
+                    parentAppLabel = parentLabel
+                )
+            )
+        }
+        return projected
+    }
+
+    private fun buildUnlockedShortcutAppsForProfile(
+        profileType: ProfileType,
+        user: UserHandle,
+        installedProfileApps: List<AppInfo>
+    ): List<AppInfo> {
+        val serial = profileSerialCache[user] ?: ShortcutHelper.resolveUserSerial(safeContext, user)
+        if (serial < 0L) return emptyList()
+        val pinned = actionsManager.pinnedShortcuts.value
+        if (pinned.isEmpty()) return emptyList()
+        val customLabels = actionsManager.customLabels.value
+        val customMappings = actionsManager.customCharMappings.value
+        val result = mutableListOf<AppInfo>()
+        for (record in pinned.values) {
+            if (record.profileType == profileType && record.userSerialNumber == serial) {
+                result.add(projectSingleShortcutToAppInfo(record, installedProfileApps, customLabels, customMappings, user))
+            }
+        }
+        return result
+    }
+
+    private fun buildIndexableAppsSnapshot(installedApps: List<AppInfo>): List<AppInfo> {
+        val shortcuts = projectVisiblePinnedShortcuts(
+            installedApps = installedApps,
+            pinnedMap = actionsManager.pinnedShortcuts.value,
+            isPrivateLocked = _isPrivateSpaceLocked.value,
+            privateUser = _privateSpaceUser.value,
+            customLabels = actionsManager.customLabels.value,
+            customMappings = actionsManager.customCharMappings.value,
+            unlockedOnly = true
+        )
+        return if (shortcuts.isEmpty()) installedApps else installedApps + shortcuts
+    }
+
+    private data class AppsProjectionInputs(
+        val installedApps: List<AppInfo>,
+        val pinnedShortcuts: Map<String, PinnedShortcutRecord>,
+        val isPrivateLocked: Boolean,
+        val privateUser: UserHandle?
+    )
+
+    val apps: StateFlow<List<AppInfo>> = combine(
+        combine(_apps, actionsManager.pinnedShortcuts, _isPrivateSpaceLocked, _privateSpaceUser) { installed, pinned, privLocked, privUser ->
+            AppsProjectionInputs(installed, pinned, privLocked, privUser)
+        },
+        actionsManager.customLabels,
+        actionsManager.customCharMappings
+    ) { inputs, customLabels, customMappings ->
+        val mappedInstalled = inputs.installedApps.map { app ->
             val customLabel = customLabels[app.componentKey]
             if (customLabel == null) {
                 val searchChar = mapToSearchChar(app.firstSymbol, customMappings)
@@ -1029,7 +1513,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        if (customLabels.isNotEmpty()) mapped.sortedBy { it.normalizedLabel } else mapped
+        val visibleShortcuts = projectVisiblePinnedShortcuts(
+            installedApps = mappedInstalled,
+            pinnedMap = inputs.pinnedShortcuts,
+            isPrivateLocked = inputs.isPrivateLocked,
+            privateUser = inputs.privateUser,
+            customLabels = customLabels,
+            customMappings = customMappings,
+            unlockedOnly = false
+        )
+        val combined = if (visibleShortcuts.isEmpty()) mappedInstalled else mappedInstalled + visibleShortcuts
+        if (customLabels.isNotEmpty() || visibleShortcuts.isNotEmpty()) {
+            combined.sortedBy { it.normalizedLabel }
+        } else {
+            combined
+        }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val privateSpaceApps: StateFlow<List<AppInfo>> = apps.map { list ->
@@ -1086,6 +1584,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val updates = mutableListOf<AppInfo>()
 
         for (app in personalList) {
+            if (app.isPinnedShortcut) continue
             val firstInstall = app.firstInstallTime
             val lastUpdate = app.lastUpdateTime
             if (firstInstall == 0L && lastUpdate == 0L) continue
@@ -1118,7 +1617,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val validTagIds = allTags.map { it.id }.toSet()
         allApps.filter { app ->
             val tagIds = allAppTags[app.componentKey]
-                ?: (if (app.profileType == ProfileType.PERSONAL) allAppTags[app.packageName] else null)
+                ?: (if (app.profileType == ProfileType.PERSONAL && !app.isPinnedShortcut) allAppTags[app.packageName] else null)
                 ?: emptyList()
             tagIds.none { it in validTagIds }
         }.sortedBy { it.normalizedLabel }
@@ -1538,7 +2037,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val map = mutableMapOf<String, MutableList<AppInfo>>()
         allApps.forEach { app ->
             val tagIds = allAppTags[app.componentKey]
-                ?: (if (app.profileType == ProfileType.PERSONAL) allAppTags[app.packageName] else null)
+                ?: (if (app.profileType == ProfileType.PERSONAL && !app.isPinnedShortcut) allAppTags[app.packageName] else null)
                 ?: emptyList()
             tagIds.forEach { tagId ->
                 map.getOrPut(tagId) { mutableListOf() }.add(app)
@@ -1566,13 +2065,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 FavoriteItem.TagFolder(tag, orderedApps)
             } else {
                 val app = appMap[id] ?: return@mapNotNull null
-                FavoriteItem.App(app)
+                if (app.isPinnedShortcut) FavoriteItem.Shortcut(app) else FavoriteItem.App(app)
             }
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val favoriteApps: StateFlow<List<AppInfo>> = favoriteItems.map { items ->
-        items.mapNotNull { (it as? FavoriteItem.App)?.appInfo }
+        items.mapNotNull { (it as? FavoriteItem.App)?.appInfo ?: (it as? FavoriteItem.Shortcut)?.appInfo }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val textFilteredApps: StateFlow<List<AppInfo>> = combine(apps, _searchText) { all, query ->
@@ -1627,7 +2126,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 _iconPackVersion.value = _iconPackVersion.value + 1L
                 val currentApps = _apps.value
                 if (currentApps.isNotEmpty() && safeContext.isUserUnlockedSafe()) {
-                    appColorManager.indexApps(viewModelScope, currentApps, computeIconPackColorVersion(savedIconPack))
+                    appColorManager.indexApps(viewModelScope, buildIndexableAppsSnapshot(currentApps), computeIconPackColorVersion(savedIconPack))
                 }
             }
         }
@@ -1735,7 +2234,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 _iconPackVersion.value = _iconPackVersion.value + 1L
                 val currentApps = _apps.value
                 if (currentApps.isNotEmpty() && safeContext.isUserUnlockedSafe()) {
-                    appColorManager.indexApps(viewModelScope, currentApps, computeIconPackColorVersion(savedIconPack))
+                    appColorManager.indexApps(viewModelScope, buildIndexableAppsSnapshot(currentApps), computeIconPackColorVersion(savedIconPack))
                 }
             }
         }
@@ -2096,7 +2595,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _iconPackVersion.value = _iconPackVersion.value + 1L
             val currentApps = _apps.value
             if (currentApps.isNotEmpty() && safeContext.isUserUnlockedSafe()) {
-                appColorManager.indexApps(viewModelScope, currentApps, computeIconPackColorVersion(newPackage))
+                appColorManager.indexApps(viewModelScope, buildIndexableAppsSnapshot(currentApps), computeIconPackColorVersion(newPackage))
             }
         }
     }
@@ -2236,11 +2735,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun updateDefaultLauncherStatus(onResult: ((Boolean) -> Unit)? = null) {
         viewModelScope.launch(Dispatchers.IO) {
             val isDefault = checkIsDefaultLauncher(getApplication())
+            val wasDefault = _isDefaultLauncher.value
             if (safeContext.isUserUnlockedSafe()) {
                 editPrefs { putBoolean("is_default_launcher", isDefault) }
             }
-            if (_isDefaultLauncher.value != isDefault) {
+            if (wasDefault != isDefault) {
                 _isDefaultLauncher.value = isDefault
+                if (!wasDefault && isDefault) {
+                    reconcilePinnedShortcutsAsync()
+                }
             }
             if (onResult != null) {
                 withContext(Dispatchers.Main) {
@@ -2367,7 +2870,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun exportAppNamesJson(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val list = apps.value
+                val list = apps.value.filter { !it.isPinnedShortcut }
                 actionsManager.exportAppNamesToUri(uri, list)
                 showToastRes(R.string.toast_exported_apps, list.size)
             } catch (e: Exception) {
@@ -2379,7 +2882,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun exportAppNamesText(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val list = apps.value
+                val list = apps.value.filter { !it.isPinnedShortcut }
                 actionsManager.exportAppNamesToUriAsText(uri, list)
                 showToastRes(R.string.toast_exported_apps, list.size)
             } catch (e: Exception) {
@@ -2391,7 +2894,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun importAppNamesPreview(uri: Uri, onResult: (labelCount: Int, favCount: Int) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val result = actionsManager.importAppNamesFromUri(uri, apps.value)
+                val result = actionsManager.importAppNamesFromUri(uri, apps.value.filter { !it.isPinnedShortcut })
                 if (result.labels.isNotEmpty()) {
                     actionsManager.applyAppLabels(result.labels)
                 }
@@ -2410,7 +2913,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun loadAutoTagsPreview(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val preview = actionsManager.parseAutoTags(uri, apps.value)
+                val preview = actionsManager.parseAutoTags(uri, apps.value.filter { !it.isPinnedShortcut })
                 withContext(Dispatchers.Main) {
                     _autoTagsPreview.value = preview
                 }
@@ -2437,7 +2940,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun exportTagsBackup(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val list = apps.value
+                val list = apps.value.filter { !it.isPinnedShortcut }
                 actionsManager.exportTagsBackupToUri(uri, list)
                 showToastRes(R.string.toast_backup_exported, tags.value.size, list.size)
             } catch (e: Exception) {
@@ -2461,11 +2964,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun applyTagsBackup() {
         _tagsBackupPreview.value?.let { preview ->
-            actionsManager.applyTagsBackup(preview, apps.value) { restoredLang ->
+            actionsManager.applyTagsBackup(preview, apps.value.filter { !it.isPinnedShortcut }) { restoredLang ->
                 _pendingLanguageChange.tryEmit(restoredLang)
             }
             reloadSettings()
             refreshDynamicWallpaperColor(safeContext)
+            reconcilePinnedShortcutsAsync()
             _tagsBackupPreview.value = null
         }
     }
@@ -2859,7 +3363,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        actionsManager.onPackageRemoved(packageName, user)
+        val resolvedSerial = ShortcutHelper.resolveUserSerial(safeContext, user)
+        if (resolvedSerial >= 0L) {
+            ShortcutHelper.invalidateContextualCacheForPackage(resolvedSerial, packageName)
+            ShortcutHelper.evictShortcutMemoryCache(getApplication(), userSerials = listOf(resolvedSerial), packageName = packageName)
+        } else {
+            ShortcutHelper.invalidateContextualCacheForPackageAllProfiles(packageName)
+            ShortcutHelper.evictShortcutMemoryCache(getApplication(), packageName = packageName)
+        }
+        val removedShortcutKeys = actionsManager.onPackageRemoved(packageName, user)
+        if (removedShortcutKeys.isNotEmpty()) {
+            appColorManager.removeKeys(removedShortcutKeys)
+        }
         if (!isPersonalUser) {
             val um = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
             val isLocked = isProfileLockedOrQuiet(um, user)
@@ -2871,6 +3386,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onPackageAddedOrUpdated(packageName: String, user: UserHandle = Process.myUserHandle()) {
         invalidateIconCache(packageName)
+        val resolvedSerial = ShortcutHelper.resolveUserSerial(safeContext, user)
+        if (resolvedSerial >= 0L) {
+            ShortcutHelper.invalidateContextualCacheForPackage(resolvedSerial, packageName)
+            ShortcutHelper.evictShortcutMemoryCache(getApplication(), userSerials = listOf(resolvedSerial), packageName = packageName)
+        } else {
+            ShortcutHelper.invalidateContextualCacheForPackageAllProfiles(packageName)
+            ShortcutHelper.evictShortcutMemoryCache(getApplication(), packageName = packageName)
+        }
         invalidateWidgetGroupsCache()
         if (user != Process.myUserHandle()) {
             val um = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
@@ -2882,6 +3405,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun invalidateAllIconCaches() {
+        ShortcutHelper.invalidateAllContextualCaches()
         dev.msbs.cyclauncher.coil.IconEpochManager.clear()
         dev.msbs.cyclauncher.icons.IconShapeHelper.invalidateCache()
         appColorManager.invalidateCache()
@@ -3203,7 +3727,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (startedUnlocked && context.isUserUnlockedSafe() && isActive && !isUnlockIconPackLoading && currentAppsSnapshot.isNotEmpty()) {
                     appColorManager.indexApps(
                         scope = viewModelScope,
-                        apps = currentAppsSnapshot,
+                        apps = buildIndexableAppsSnapshot(currentAppsSnapshot),
                         iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
                         pruneMissing = !anyLockedSecondary
                     )
@@ -3211,6 +3735,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
                 // Skip update-time diffing and DE writes during Direct Boot (or when started locked)
                 if (startedUnlocked && context.isUserUnlockedSafe() && isActive) {
+                    reconcilePinnedShortcutsAsync()
                     // In the background without blocking app list presentation, track update timestamps
                     launch(Dispatchers.IO) {
                         if (!isActive || !context.isUserUnlockedSafe()) return@launch
@@ -3284,7 +3809,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * strictly filtered against unlocked loaded apps so locked Private Space icons are never fetched.
      */
     fun prewarmActiveIcons() {
-        val unlockedKeys = _apps.value.mapTo(HashSet()) { it.componentKey }
+        val unlockedKeys = buildIndexableAppsSnapshot(_apps.value).mapTo(HashSet()) { it.componentKey }
         if (unlockedKeys.isEmpty()) return
         val keys = (actionsManager.favorites.value + actionsManager.history.value)
             .asSequence()
@@ -3297,11 +3822,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     /**
      * Preloads favorite and recent icons asynchronously on a low-priority background dispatcher
      * so that returning to the home screen has 0ms icon pop-in delay.
-     * Strictly filters against currently unlocked [_apps] keys to prevent locked Private Space cache leaks.
+     * Strictly filters against currently unlocked apps and shortcuts to prevent locked Private Space cache leaks.
      */
     fun prewarmIcons(componentKeys: Collection<String>) {
         if (componentKeys.isEmpty()) return
-        val unlockedKeys = _apps.value.mapTo(HashSet()) { it.componentKey }
+        val unlockedKeys = buildIndexableAppsSnapshot(_apps.value).mapTo(HashSet()) { it.componentKey }
         if (unlockedKeys.isEmpty()) return
         val allowedKeys = componentKeys
             .asSequence()
@@ -3319,8 +3844,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val px = (48 * density).roundToInt().coerceAtLeast(1)
                 for (key in allowedKeys) {
                     if (!isActive) break
+                    val requestData: Any = if (ShortcutKey.isShortcutKey(key)) {
+                        ShortcutHelper.iconPrewarmKeyFactory?.invoke(key) ?: continue
+                    } else {
+                        dev.msbs.cyclauncher.coil.AppIconKey(key)
+                    }
                     val request = coil3.request.ImageRequest.Builder(app)
-                        .data(dev.msbs.cyclauncher.coil.AppIconKey(key))
+                        .data(requestData)
                         .size(px)
                         .build()
                     imageLoader.enqueue(request)
@@ -3332,9 +3862,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         super.onCleared()
         isCleared = true
+        actionMenuJob?.cancel()
+        reconcileShortcutsJob?.cancel()
         widgetHostDeleter = null
         prefsExecutor.shutdown()
-        actionsManager.shutdown()
+        actionsManager.flushPendingWrites()
     }
 }
 

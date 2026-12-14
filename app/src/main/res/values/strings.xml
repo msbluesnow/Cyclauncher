@@ -397,6 +397,7 @@
     <string name="toast_backup_import_new_tags">(%1$d new tags)</string>
     <string name="toast_backup_import_labels">%1$d labels</string>
     <string name="toast_backup_import_favorites">%1$d favorites</string>
+    <string name="toast_backup_import_shortcuts">%1$d shortcuts</string>
     <string name="toast_backup_import_settings">Settings restored</string>
     <string name="toast_applied_tags">Applied %1$d tags to %2$d apps</string>
     <string name="toast_uninstaller_failed">Could not open uninstaller</string>
@@ -428,5 +429,23 @@
     <string name="dialog_backup_favorites">Favorites to restore: %1$d</string>
     <string name="dialog_backup_settings">Settings to restore: %1$d</string>
     <string name="dialog_backup_char_mappings">Character mappings to restore: %1$d</string>
+    <string name="dialog_backup_pinned_shortcuts">Pinned shortcuts to restore: %1$d</string>
     <string name="dialog_backup_more_tags">… and %1$d more</string>
+
+    <!-- App Shortcuts & Pinning -->
+    <string name="action_menu_pin_shortcut">Pin shortcut</string>
+    <string name="action_menu_unpin_shortcut">Unpin Shortcut</string>
+    <string name="action_menu_open_parent_app">Open App</string>
+    <string name="pin_shortcut_dialog_title">Pin Shortcut</string>
+    <string name="pin_shortcut_dialog_confirm">Pin</string>
+    <string name="pin_shortcut_add_to_favorites">Add to Favorites</string>
+    <string name="pin_shortcut_favorites_full_hint">Favorites full (max 13) — will be available in Search &amp; Tags</string>
+    <string name="toast_shortcut_pinned">Pinned \"%1$s\"</string>
+    <string name="toast_shortcut_pinned_favorites_full">Pinned \"%1$s\" (Favorites full — available in Search &amp; Tags)</string>
+    <string name="toast_shortcut_unpinned">Unpinned \"%1$s\"</string>
+    <string name="toast_shortcut_pin_failed">Could not pin shortcut</string>
+    <string name="toast_shortcut_disabled">This shortcut is disabled</string>
+    <string name="toast_shortcut_unavailable">Shortcut is unavailable</string>
+    <string name="toast_shortcut_unlock_device">Unlock device to open shortcut</string>
+    <string name="toast_shortcut_profile_paused">Turn on profile to open shortcut</string>
 </resources>

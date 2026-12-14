@@ -2056,6 +2056,9 @@ private fun FavoritesSection(
                                         modifier = tagModifier
                                     )
                                 }
+                                is FavoriteItem.Shortcut -> {
+                                    // Implemented in Stage 2 (ui-shortcuts)
+                                }
                             }
                         }
 

@@ -9,6 +9,8 @@ import dev.msbs.cyclauncher.icons.IconPackManager
 import dev.msbs.cyclauncher.model.AppColorBucket
 import dev.msbs.cyclauncher.model.AppInfo
 import dev.msbs.cyclauncher.model.ProfileType
+import dev.msbs.cyclauncher.model.ShortcutKey
+import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.utils.AppColorExtractor
 import dev.msbs.cyclauncher.utils.getSafeStorageContext
 import dev.msbs.cyclauncher.utils.isUserUnlockedSafe
@@ -163,17 +165,21 @@ class AppColorManager(context: Context) {
 
     /**
      * Removes all in-memory and any legacy persisted icon color entries matching the given profile suffixes
-     * (e.g. when Private Space locks or is removed).
+     * (both app keys ending with `#<serial>` and shortcut keys starting with `shortcut:<serial>:`),
+     * e.g. when Private Space or Work Profile locks or is removed.
      */
     fun removeProfileKeys(suffixes: Collection<String>) {
-        val normalizedSuffixes = suffixes
-            .map { it.trim() }
+        val rawTokens = suffixes
+            .map { it.trim().removePrefix("#") }
             .filter { it.isNotEmpty() }
-            .map { if (it.startsWith("#")) it else "#$it" }
             .distinct()
-        if (normalizedSuffixes.isEmpty()) return
+        if (rawTokens.isEmpty()) return
 
-        fun matchesSuffix(key: String): Boolean = normalizedSuffixes.any { key.endsWith(it) }
+        val normalizedSuffixes = rawTokens.map { "#$it" }
+        val shortcutPrefixes = rawTokens.map { "${ShortcutKey.PREFIX}$it:" }
+
+        fun matchesProfileKey(key: String): Boolean =
+            normalizedSuffixes.any { key.endsWith(it) } || shortcutPrefixes.any { key.startsWith(it) }
 
         synchronized(stateLock) {
             if (indexingHasPrivateApps) {
@@ -194,24 +200,24 @@ class AppColorManager(context: Context) {
                 }
             }
             subsetJobsToCancel.forEach { it.cancel() }
-            fullReindexOverlay.keys.removeAll(::matchesSuffix)
-            privateProfileKeys.removeAll(::matchesSuffix)
+            fullReindexOverlay.keys.removeAll(::matchesProfileKey)
+            privateProfileKeys.removeAll(::matchesProfileKey)
 
             val current = _appColors.value
-            val filtered = current.filterKeys { !matchesSuffix(it) }
+            val filtered = current.filterKeys { !matchesProfileKey(it) }
             if (filtered.size != current.size) {
                 _appColors.value = filtered
             }
 
             if (appContext.isUserUnlockedSafe()) {
                 val rawPersisted = prefs.getString("app_icon_colors", null)
-                if (rawPersisted != null && normalizedSuffixes.any { rawPersisted.contains(it) }) {
+                if (rawPersisted != null && (normalizedSuffixes.any { rawPersisted.contains(it) } || shortcutPrefixes.any { rawPersisted.contains(it) })) {
                     val hasLegacyPersistedMatch = try {
                         val json = JSONObject(rawPersisted)
                         val keys = json.keys()
                         var found = false
                         while (keys.hasNext()) {
-                            if (matchesSuffix(keys.next())) {
+                            if (matchesProfileKey(keys.next())) {
                                 found = true
                                 break
                             }
@@ -224,6 +230,49 @@ class AppColorManager(context: Context) {
                         saveCachedColors(filtered, lastIndexedIconPackVersion)
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Removes specific cached icon color keys (e.g. when a pinned shortcut is unpinned or refreshed).
+     */
+    fun removeKeys(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val keySet = keys.toHashSet()
+        synchronized(stateLock) {
+            fullReindexOverlay.keys.removeAll(keySet)
+            privateProfileKeys.removeAll(keySet)
+            val current = _appColors.value
+            val filtered = current.filterKeys { it !in keySet }
+            if (filtered.size != current.size) {
+                _appColors.value = filtered
+                saveCachedColors(filtered, lastIndexedIconPackVersion)
+            }
+        }
+    }
+
+    /**
+     * Removes a single cached icon color key.
+     */
+    fun removeKey(key: String) {
+        removeKeys(listOf(key))
+    }
+
+    /**
+     * Removes all cached shortcut icon color keys for `(userSerialNumber, packageName)`.
+     */
+    fun removePackageShortcutKeys(userSerialNumber: Long, packageName: String) {
+        if (userSerialNumber < 0L) return
+        val prefix = ShortcutKey.packagePrefix(userSerialNumber, packageName)
+        synchronized(stateLock) {
+            fullReindexOverlay.keys.removeAll { it.startsWith(prefix) }
+            privateProfileKeys.removeAll { it.startsWith(prefix) }
+            val current = _appColors.value
+            val filtered = current.filterKeys { !it.startsWith(prefix) }
+            if (filtered.size != current.size) {
+                _appColors.value = filtered
+                saveCachedColors(filtered, lastIndexedIconPackVersion)
             }
         }
     }
@@ -452,6 +501,16 @@ class AppColorManager(context: Context) {
         activity: String,
         userHandle: android.os.UserHandle
     ): Drawable? {
+        if (ShortcutKey.isShortcutKey(compKey)) {
+            return try {
+                ShortcutHelper.loadShortcutDrawableForColor(appContext, compKey)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
         val iconPackDrawable: Drawable? = try {
             IconPackManager.getIcon(compKey)
         } catch (e: CancellationException) {

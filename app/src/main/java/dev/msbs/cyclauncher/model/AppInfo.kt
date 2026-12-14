@@ -5,8 +5,8 @@ import android.os.UserHandle
 import androidx.compose.runtime.Immutable
 
 /**
- * Metadata for an installed application.
- * App icons are loaded lazily on demand via Coil using [iconKey]
+ * Metadata for an installed application or projected pinned app shortcut.
+ * App and shortcut icons are loaded lazily on demand via Coil using [iconKey]
  * to prevent ViewModels from holding decoded Bitmaps in memory.
  */
 @Immutable
@@ -21,10 +21,17 @@ data class AppInfo(
     val profileType: ProfileType = ProfileType.PERSONAL,
     val firstInstallTime: Long = 0L,
     val lastUpdateTime: Long = 0L,
-    val firstSymbol: String = ""
+    val firstSymbol: String = "",
+    val shortcutId: String? = null,
+    val shortcutKey: String? = null,
+    val parentActivityName: String? = null,
+    val isEnabled: Boolean = true,
+    val disabledMessage: String? = null,
+    val parentAppLabel: String? = null
 ) {
-    val baseComponentKey: String = "$packageName/$activityName"
-    val componentKey: String = if (userHandle == Process.myUserHandle()) {
+    val isPinnedShortcut: Boolean = shortcutId != null && shortcutKey != null
+    val baseComponentKey: String = shortcutKey ?: "$packageName/$activityName"
+    val componentKey: String = shortcutKey ?: if (userHandle == Process.myUserHandle()) {
         baseComponentKey
     } else {
         val idSuffix = if (userSerialNumber >= 0L) userSerialNumber.toString() else userHandle.hashCode().toString()

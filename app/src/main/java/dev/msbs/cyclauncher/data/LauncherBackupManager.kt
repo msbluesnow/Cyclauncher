@@ -4,12 +4,18 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Process
 import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import dev.msbs.cyclauncher.model.AppInfo
 import dev.msbs.cyclauncher.model.HighlightSection
+import dev.msbs.cyclauncher.model.PinnedShortcutJsonCodec
+import dev.msbs.cyclauncher.model.PinnedShortcutRecord
+import dev.msbs.cyclauncher.model.ProfileType
+import dev.msbs.cyclauncher.model.ShortcutKey
 import dev.msbs.cyclauncher.model.Tag
+import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.utils.LocaleUtils
 import org.json.JSONArray
 import org.json.JSONObject
@@ -30,7 +36,7 @@ class LauncherBackupManager(
     companion object {
         val INTERNAL_PREF_KEYS = setOf(
             "tags", "app_tags", "custom_labels", "favorites", "tag_app_orders",
-            "custom_char_mappings", "history", "search_history", "app_icon_colors",
+            "custom_char_mappings", "pinned_shortcuts", "history", "search_history", "app_icon_colors",
             "cached_colors_algo_version", "cached_colors_icon_pack_version",
             "app_last_update_times", "recently_updated_apps", "prefs_migrated_to_de",
             "profile_key_migration_v1_done",
@@ -293,7 +299,7 @@ class LauncherBackupManager(
                 targetObj.keys().forEach { key ->
                     val label = targetObj.safeOptString(key).trim().take(MAX_LABEL_LENGTH)
                     if (label.isNotEmpty()) {
-                        if (key.contains("/")) {
+                        if (key.contains("/") || ShortcutKey.isShortcutKey(key)) {
                             importedLabels[key] = label
                         } else {
                             val matchingApps = packageToApps[key]
@@ -382,7 +388,7 @@ class LauncherBackupManager(
     }
 
     /**
-     * Exports a full launcher backup (tags, assignments, custom labels, favorites, settings, and app metadata) to JSON at [uri].
+     * Exports a full launcher backup (tags, assignments, custom labels, favorites, pinned shortcuts, settings, and app metadata) to JSON at [uri].
      */
     fun exportTagsBackupToUri(
         uri: Uri,
@@ -392,7 +398,8 @@ class LauncherBackupManager(
         favorites: List<String>,
         tagAppOrders: Map<String, List<String>>,
         customCharMappings: Map<String, Char>,
-        apps: List<AppInfo> = emptyList()
+        apps: List<AppInfo> = emptyList(),
+        pinnedShortcuts: List<PinnedShortcutRecord> = emptyList()
     ) {
         val idToName = tags.associate { it.id to it.name }
         val tagsArray = JSONArray()
@@ -417,8 +424,13 @@ class LauncherBackupManager(
 
         val root = JSONObject()
         root.put("version", 1)
+        root.put("personal_user_serial", ShortcutHelper.resolveUserSerial(context, Process.myUserHandle()))
         root.put("tags", tagsArray)
         root.put("assignments", assignments)
+
+        if (pinnedShortcuts.isNotEmpty()) {
+            root.put("pinned_shortcuts", JSONArray(PinnedShortcutJsonCodec.encodeList(pinnedShortcuts)))
+        }
 
         val customLabelsObj = JSONObject()
         customLabels.forEach { (k, v) ->
@@ -514,10 +526,11 @@ class LauncherBackupManager(
             root.put("settings", settingsObj)
         }
 
-        if (apps.isNotEmpty()) {
+        val installedAppsOnly = apps.filter { !it.isPinnedShortcut }
+        if (installedAppsOnly.isNotEmpty()) {
             val favs = favorites.toSet()
             val appsArray = JSONArray()
-            apps.forEach { app ->
+            installedAppsOnly.forEach { app ->
                 val appObj = JSONObject()
                 appObj.put("package", app.packageName)
                 appObj.put("component", app.componentKey)
@@ -557,6 +570,7 @@ class LauncherBackupManager(
         val parsedTagAppOrders = mutableMapOf<String, List<String>>()
         val parsedSettings = mutableMapOf<String, String>()
         val parsedCharMappings = mutableMapOf<String, Char>()
+        val parsedPinnedShortcuts = mutableListOf<PinnedShortcutRecord>()
 
         if (trimmed.startsWith("[")) {
             val array = JSONArray(trimmed)
@@ -641,9 +655,70 @@ class LauncherBackupManager(
             val appsArray = root.optJSONArray("apps")
             val tagOrdersObj = root.optJSONObject("tag_app_orders")
             val settingsObj = root.optJSONObject("settings")
+            val pinnedShortcutsArray = root.optJSONArray("pinned_shortcuts")
             val charMappingsObj = root.optJSONObject("custom_char_mappings")
                 ?: root.optJSONObject("mappings")
                 ?: settingsObj?.optJSONObject("custom_char_mappings")
+
+            val targetPersonalSerial = ShortcutHelper.resolveUserSerial(context, Process.myUserHandle()).coerceAtLeast(0L)
+            val exportedPersonalSerial = if (root.has("personal_user_serial") && !root.isNull("personal_user_serial")) {
+                root.optLong("personal_user_serial", 0L).takeIf { it >= 0L } ?: 0L
+            } else {
+                0L
+            }
+
+            val shortcutKeyRemap = mutableMapOf<String, String>()
+            val nonPersonalShortcutKeys = mutableSetOf<String>()
+            if (pinnedShortcutsArray != null) {
+                val decodedRecords = PinnedShortcutJsonCodec.decodeList(
+                    rawJson = pinnedShortcutsArray.toString(),
+                    maxCount = PinnedShortcutJsonCodec.MAX_IMPORTED_SHORTCUTS
+                )
+                val dedupedShortcuts = LinkedHashMap<String, PinnedShortcutRecord>(decodedRecords.size)
+                for (record in decodedRecords) {
+                    val remappedSerial = if (record.profileType == ProfileType.PERSONAL &&
+                        (record.userSerialNumber == exportedPersonalSerial || record.userSerialNumber == 0L)
+                    ) {
+                        targetPersonalSerial
+                    } else {
+                        record.userSerialNumber
+                    }
+                    val remappedKey = try {
+                        ShortcutKey.encode(remappedSerial, record.packageName, record.shortcutId)
+                    } catch (_: IllegalArgumentException) {
+                        continue
+                    }
+                    if (remappedKey != record.shortcutKey) {
+                        shortcutKeyRemap[record.shortcutKey] = remappedKey
+                    }
+                    if (record.profileType != ProfileType.PERSONAL) {
+                        nonPersonalShortcutKeys.add(record.shortcutKey)
+                        nonPersonalShortcutKeys.add(remappedKey)
+                    }
+                    dedupedShortcuts[remappedKey] = record.copy(
+                        shortcutKey = remappedKey,
+                        userSerialNumber = remappedSerial
+                    )
+                }
+                parsedPinnedShortcuts.addAll(dedupedShortcuts.values)
+            }
+
+            fun remapShortcutKey(rawKey: String): String {
+                shortcutKeyRemap[rawKey]?.let { return it }
+                if (!ShortcutKey.isShortcutKey(rawKey)) return rawKey
+                val parsed = ShortcutKey.parse(rawKey) ?: return rawKey
+                if (rawKey !in nonPersonalShortcutKeys &&
+                    (parsed.userSerialNumber == exportedPersonalSerial || parsed.userSerialNumber == 0L) &&
+                    parsed.userSerialNumber != targetPersonalSerial
+                ) {
+                    return try {
+                        ShortcutKey.encode(targetPersonalSerial, parsed.packageName, parsed.shortcutId)
+                    } catch (_: IllegalArgumentException) {
+                        rawKey
+                    }
+                }
+                return parsed.encoded
+            }
 
             if (charMappingsObj != null) {
                 val keys = charMappingsObj.keys()
@@ -679,7 +754,7 @@ class LauncherBackupManager(
                     val key = keys.next()
                     val label = customLabelsObj.safeOptString(key).trim().take(MAX_LABEL_LENGTH)
                     if (label.isNotEmpty()) {
-                        parsedCustomLabels[key] = label
+                        parsedCustomLabels[remapShortcutKey(key)] = label
                     }
                 }
             }
@@ -688,7 +763,7 @@ class LauncherBackupManager(
                 for (i in 0 until favoritesArray.length()) {
                     val favKey = favoritesArray.safeOptString(i).trim()
                     if (favKey.isNotEmpty()) {
-                        parsedFavorites.add(favKey)
+                        parsedFavorites.add(remapShortcutKey(favKey))
                     }
                 }
             }
@@ -703,7 +778,7 @@ class LauncherBackupManager(
                         val orderList = mutableListOf<String>()
                         for (idx in 0 until arr.length()) {
                             val k = arr.safeOptString(idx).trim()
-                            if (k.isNotEmpty()) orderList.add(k)
+                            if (k.isNotEmpty()) orderList.add(remapShortcutKey(k))
                         }
                         if (orderList.isNotEmpty()) {
                             parsedTagAppOrders[tagName] = orderList
@@ -776,7 +851,7 @@ class LauncherBackupManager(
                             obj.safeOptString(componentKey).trim().take(MAX_TAG_NAME_LENGTH).takeIf { it.isNotBlank() }?.let { names.add(it) }
                         }
                         if (names.isNotEmpty()) {
-                            assignments.add(TagsBackupPreview.AssignmentInfo(componentKey, names))
+                            assignments.add(TagsBackupPreview.AssignmentInfo(remapShortcutKey(componentKey), names))
                         }
                     }
                 }
@@ -784,7 +859,8 @@ class LauncherBackupManager(
                 val packageToTagNames = mutableMapOf<String, MutableList<String>>()
                 val fallbackSkipKeys = setOf(
                     "custom_labels", "labels", "favorites", "apps", "version",
-                    "tag_app_orders", "settings", "custom_char_mappings", "mappings"
+                    "tag_app_orders", "settings", "custom_char_mappings", "mappings",
+                    "pinned_shortcuts", "personal_user_serial"
                 )
                 root.keys().forEach { rawTagName ->
                     if (rawTagName in fallbackSkipKeys) return@forEach
@@ -799,7 +875,7 @@ class LauncherBackupManager(
                     for (idx in 0 until arr.length()) {
                         val pkg = arr.safeOptString(idx).trim()
                         if (pkg.isNotEmpty()) {
-                            packageToTagNames.getOrPut(pkg) { mutableListOf() }.apply {
+                            packageToTagNames.getOrPut(remapShortcutKey(pkg)) { mutableListOf() }.apply {
                                 if (!contains(tagName)) add(tagName)
                             }
                         }
@@ -817,7 +893,8 @@ class LauncherBackupManager(
             parsedFavorites.isEmpty() &&
             parsedTagAppOrders.isEmpty() &&
             parsedSettings.isEmpty() &&
-            parsedCharMappings.isEmpty()
+            parsedCharMappings.isEmpty() &&
+            parsedPinnedShortcuts.isEmpty()
         ) {
             throw IllegalArgumentException("No valid backup data found in file")
         }
@@ -832,7 +909,8 @@ class LauncherBackupManager(
             tagAppOrders = parsedTagAppOrders,
             settings = parsedSettings,
             customCharMappings = parsedCharMappings,
-            existingTagIdMap = existingTagIdMap
+            existingTagIdMap = existingTagIdMap,
+            pinnedShortcuts = parsedPinnedShortcuts
         )
     }
 
@@ -863,7 +941,7 @@ class LauncherBackupManager(
         }
 
         fun recordAssignment(targetKey: String, tagName: String) {
-            val map = if (targetKey.contains("/")) componentKeyToTags else packageToTags
+            val map = if (targetKey.contains("/") || ShortcutKey.isShortcutKey(targetKey)) componentKeyToTags else packageToTags
             val list = map.getOrPut(targetKey) { mutableListOf() }
             if (tagName !in list) {
                 list.add(tagName)
@@ -950,7 +1028,8 @@ class LauncherBackupManager(
             } else if (tagsArray == null) {
                 val skipMetaKeys = setOf(
                     "custom_labels", "labels", "favorites", "apps", "version",
-                    "tag_app_orders", "settings", "custom_char_mappings", "mappings"
+                    "tag_app_orders", "settings", "custom_char_mappings", "mappings",
+                    "pinned_shortcuts", "personal_user_serial"
                 )
                 root.keys().forEach { rawTagName ->
                     if (rawTagName in skipMetaKeys) return@forEach
@@ -1104,7 +1183,8 @@ data class TagsBackupPreview(
     val tagAppOrders: Map<String, List<String>> = emptyMap(),
     val settings: Map<String, String> = emptyMap(),
     val customCharMappings: Map<String, Char> = emptyMap(),
-    val existingTagIdMap: Map<String, String> = emptyMap()
+    val existingTagIdMap: Map<String, String> = emptyMap(),
+    val pinnedShortcuts: List<PinnedShortcutRecord> = emptyList()
 ) {
     /**
      * Holds basic tag definition metadata in a backup.

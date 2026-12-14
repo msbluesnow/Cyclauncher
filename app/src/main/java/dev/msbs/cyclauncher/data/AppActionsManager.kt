@@ -2,7 +2,12 @@ package dev.msbs.cyclauncher.data
 
 import dev.msbs.cyclauncher.R
 import dev.msbs.cyclauncher.model.AppInfo
+import dev.msbs.cyclauncher.model.PinnedShortcutJsonCodec
+import dev.msbs.cyclauncher.model.PinnedShortcutRecord
+import dev.msbs.cyclauncher.model.ProfileType
+import dev.msbs.cyclauncher.model.ShortcutKey
 import dev.msbs.cyclauncher.model.Tag
+import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.utils.LocaleUtils
 import dev.msbs.cyclauncher.utils.getSafeStorageContext
 import dev.msbs.cyclauncher.utils.isUserUnlockedSafe
@@ -27,11 +32,39 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 
 /**
- * Manages persisted user actions: favorites, launch history, custom labels, custom character mappings, and tags.
+ * Manages persisted user actions: favorites, pinned shortcuts, launch history, custom labels,
+ * custom character mappings, and tags.
+ *
+ * Implemented as a process-wide singleton via [getInstance] so `MainActivity`/`LauncherViewModel`
+ * and translucent `PinShortcutActivity` share live `StateFlow` instances with zero sync delay.
  * File I/O and backup/export/import parsing are delegated to [LauncherBackupManager].
  */
-class AppActionsManager(context: Context) {
-    private val context: Context = context.getSafeStorageContext()
+class AppActionsManager private constructor(context: Context) {
+
+    data class PinShortcutPersistResult(
+        val addedToFavorites: Boolean,
+        val favoritesFull: Boolean,
+        val displayLabel: String
+    )
+
+    companion object {
+        @Volatile
+        private var instance: AppActionsManager? = null
+
+        /**
+         * Returns the process-wide [AppActionsManager] singleton backed by application-scoped
+         * device-protected storage context (never retaining an Activity reference).
+         */
+        fun getInstance(context: Context): AppActionsManager {
+            return instance ?: synchronized(this) {
+                instance ?: AppActionsManager((context.applicationContext ?: context).getSafeStorageContext()).also {
+                    instance = it
+                }
+            }
+        }
+    }
+
+    private val context: Context = (context.applicationContext ?: context).getSafeStorageContext()
     private val prefs: SharedPreferences = this.context.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
     private val cachePrefs: SharedPreferences = this.context.getSharedPreferences("launcher_cache_prefs", Context.MODE_PRIVATE)
     private val backupManager = LauncherBackupManager(this.context, prefs)
@@ -81,12 +114,12 @@ class AppActionsManager(context: Context) {
         }
     }
 
-    /** Shuts down the background persistence executor when the owner ViewModel is cleared. */
+    /**
+     * Safe no-op teardown hook for callers like `LauncherViewModel.onCleared()`.
+     * Flushes pending writes without shutting down the process-singleton storage executor.
+     */
     fun shutdown() {
-        synchronized(stateLock) {
-            isShutdown = true
-            storageExecutor.shutdown()
-        }
+        flushPendingWrites()
     }
     private val mainHandler = Handler(Looper.getMainLooper())
     private var currentToast: Toast? = null
@@ -126,16 +159,25 @@ class AppActionsManager(context: Context) {
     private val _customCharMappings = MutableStateFlow<Map<String, Char>>(loadCustomCharMappings())
     val customCharMappings: StateFlow<Map<String, Char>> = _customCharMappings
 
+    private val _pinnedShortcuts = MutableStateFlow<Map<String, PinnedShortcutRecord>>(loadPinnedShortcuts())
+    val pinnedShortcuts: StateFlow<Map<String, PinnedShortcutRecord>> = _pinnedShortcuts
+
+    private fun resolveDisplayLabelLocked(componentKey: String): String {
+        if (componentKey.startsWith("tag:")) {
+            val tagId = componentKey.removePrefix("tag:")
+            return _tags.value.find { it.id == tagId }?.name ?: "Tag"
+        }
+        _customLabels.value[componentKey]?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        _pinnedShortcuts.value[componentKey]?.shortLabel?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        return componentKey.substringBefore('/').substringAfterLast('.').replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase() else it.toString()
+        }
+    }
+
     fun toggleFavorite(componentKey: String) {
         val toastMsg: String = synchronized(stateLock) {
             var current = _favorites.value.toMutableList()
-            val isTag = componentKey.startsWith("tag:")
-            val label = if (isTag) {
-                val tagId = componentKey.removePrefix("tag:")
-                _tags.value.find { it.id == tagId }?.name ?: "Tag"
-            } else {
-                componentKey.substringBefore('/').substringAfterLast('.').replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            }
+            val label = resolveDisplayLabelLocked(componentKey)
 
             val msg = if (current.contains(componentKey)) {
                 current.remove(componentKey)
@@ -269,6 +311,7 @@ class AppActionsManager(context: Context) {
             _appTags.value = loadAppTags()
             _tagAppOrders.value = loadTagAppOrders()
             _customCharMappings.value = loadCustomCharMappings()
+            _pinnedShortcuts.value = loadPinnedShortcuts()
             _isHistoryPaused.value = prefs.getBoolean("is_history_paused", false)
             _recentlyUpdated.value = loadRecentlyUpdated()
             _searchHistory.value = loadSearchHistory()
@@ -412,7 +455,8 @@ class AppActionsManager(context: Context) {
     }
 
     fun removeFromHistory(componentKey: String) {
-        synchronized(stateLock) {
+        val label = synchronized(stateLock) {
+            val resolvedLabel = resolveDisplayLabelLocked(componentKey)
             val current = _history.value.toMutableList()
             current.remove(componentKey)
             _history.value = current
@@ -422,8 +466,8 @@ class AppActionsManager(context: Context) {
                 _recentlyUpdated.value = updatedSet
                 saveRecentlyUpdatedLocked(updatedSet)
             }
+            resolvedLabel
         }
-        val label = componentKey.substringBefore('/').substringAfterLast('.').replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         showToast(context.getString(R.string.toast_removed_from_history, label))
     }
 
@@ -719,7 +763,240 @@ class AppActionsManager(context: Context) {
         }
     }
 
-    fun onPackageRemoved(packageName: String, user: UserHandle = Process.myUserHandle()) {
+    fun getPinnedShortcut(shortcutKey: String): PinnedShortcutRecord? {
+        return _pinnedShortcuts.value[shortcutKey]
+    }
+
+    fun isPinnedShortcut(shortcutKey: String): Boolean {
+        return _pinnedShortcuts.value.containsKey(shortcutKey)
+    }
+
+    fun hasPinnedShortcutsForPackage(userSerialNumber: Long, packageName: String): Boolean {
+        return _pinnedShortcuts.value.values.any {
+            it.userSerialNumber == userSerialNumber && it.packageName == packageName
+        }
+    }
+
+    fun getPinnedShortcutsForPackage(userSerialNumber: Long, packageName: String): List<PinnedShortcutRecord> {
+        return _pinnedShortcuts.value.values.filter {
+            it.userSerialNumber == userSerialNumber && it.packageName == packageName
+        }
+    }
+
+    fun getPinnedShortcutIdsForPackage(userSerialNumber: Long, packageName: String): List<String> {
+        return _pinnedShortcuts.value.values
+            .filter { it.userSerialNumber == userSerialNumber && it.packageName == packageName }
+            .map { it.shortcutId }
+    }
+
+    /**
+     * Persists a pinned shortcut record, optionally sets a custom label, and optionally appends it
+     * to Favorites (respecting the 13-item limit without failing the pin itself).
+     */
+    fun pinShortcutRecord(
+        record: PinnedShortcutRecord,
+        customLabel: String? = null,
+        addToFavorites: Boolean = true
+    ): PinShortcutPersistResult = synchronized(stateLock) {
+        val currentPinned = _pinnedShortcuts.value.toMutableMap()
+        currentPinned[record.shortcutKey] = record
+        _pinnedShortcuts.value = currentPinned
+        savePinnedShortcutsLocked(currentPinned)
+
+        val trimmedCustomLabel = customLabel?.trim()?.take(PinnedShortcutJsonCodec.MAX_LABEL_LENGTH)
+        if (!trimmedCustomLabel.isNullOrEmpty() && trimmedCustomLabel != record.shortLabel) {
+            val currentLabels = _customLabels.value.toMutableMap()
+            currentLabels[record.shortcutKey] = trimmedCustomLabel
+            _customLabels.value = currentLabels
+            saveMapLocked("custom_labels", currentLabels)
+        } else if (customLabel != null && trimmedCustomLabel == record.shortLabel && _customLabels.value.containsKey(record.shortcutKey)) {
+            val currentLabels = _customLabels.value.toMutableMap()
+            currentLabels.remove(record.shortcutKey)
+            _customLabels.value = currentLabels
+            saveMapLocked("custom_labels", currentLabels)
+        }
+
+        val displayLabel = _customLabels.value[record.shortcutKey]?.takeIf { it.isNotBlank() } ?: record.shortLabel
+
+        var addedToFavorites = false
+        var favoritesFull = false
+        if (addToFavorites) {
+            var currentFavs = _favorites.value.toMutableList()
+            if (!currentFavs.contains(record.shortcutKey)) {
+                val existingTagIds = _tags.value.map { it.id }.toSet()
+                currentFavs = currentFavs.filter { key ->
+                    if (key.startsWith("tag:")) {
+                        existingTagIds.contains(key.removePrefix("tag:"))
+                    } else true
+                }.toMutableList()
+                if (currentFavs.size >= 13) {
+                    favoritesFull = true
+                } else {
+                    currentFavs.add(record.shortcutKey)
+                    val capped = currentFavs.distinct().take(13)
+                    _favorites.value = capped
+                    saveListLocked("favorites", capped)
+                    addedToFavorites = true
+                }
+            }
+        }
+
+        PinShortcutPersistResult(
+            addedToFavorites = addedToFavorites,
+            favoritesFull = favoritesFull,
+            displayLabel = displayLabel
+        )
+    }
+
+    /**
+     * Removes a single pinned shortcut and purges its references across favorites, history,
+     * search history, custom labels, tags, and tag app orders.
+     */
+    fun unpinShortcutRecord(shortcutKey: String): PinnedShortcutRecord? {
+        return removePinnedShortcutsByKeys(listOf(shortcutKey)).firstOrNull()
+    }
+
+    /**
+     * Batch-removes pinned shortcuts by their [ShortcutKey]s and cleans all referencing collections.
+     */
+    fun removePinnedShortcutsByKeys(shortcutKeys: Collection<String>): List<PinnedShortcutRecord> {
+        if (shortcutKeys.isEmpty()) return emptyList()
+        val keySet = shortcutKeys.toHashSet()
+        return synchronized(stateLock) {
+            removeKeysAcrossAllStateLocked(keySet)
+        }
+    }
+
+    /**
+     * Removes all pinned shortcuts and referencing metadata belonging to a deleted secondary profile.
+     *
+     * @return the removed shortcut keys so callers can evict color and Coil caches.
+     */
+    fun removeProfileShortcuts(userSerialNumber: Long): List<String> {
+        if (userSerialNumber < 0L) return emptyList()
+        val prefix = ShortcutKey.profilePrefix(userSerialNumber)
+        return synchronized(stateLock) {
+            val matchingKeys = LinkedHashSet<String>()
+            _pinnedShortcuts.value.values.forEach { rec ->
+                if (rec.userSerialNumber == userSerialNumber || rec.shortcutKey.startsWith(prefix)) {
+                    matchingKeys.add(rec.shortcutKey)
+                }
+            }
+            _favorites.value.filterTo(matchingKeys) { it.startsWith(prefix) }
+            _history.value.filterTo(matchingKeys) { it.startsWith(prefix) }
+            _searchHistory.value.filterTo(matchingKeys) { it.startsWith(prefix) }
+            _recentlyUpdated.value.filterTo(matchingKeys) { it.startsWith(prefix) }
+            _customLabels.value.keys.filterTo(matchingKeys) { it.startsWith(prefix) }
+            _appTags.value.keys.filterTo(matchingKeys) { it.startsWith(prefix) }
+            _tagAppOrders.value.values.forEach { list ->
+                list.filterTo(matchingKeys) { it.startsWith(prefix) }
+            }
+            if (matchingKeys.isEmpty()) return@synchronized emptyList()
+            removeKeysAcrossAllStateLocked(matchingKeys)
+            matchingKeys.toList()
+        }
+    }
+
+    /**
+     * Updates metadata on already-persisted pinned shortcut records (ignoring keys removed concurrently).
+     */
+    fun updatePinnedShortcutRecords(updatedRecords: Collection<PinnedShortcutRecord>) {
+        if (updatedRecords.isEmpty()) return
+        synchronized(stateLock) {
+            val current = _pinnedShortcuts.value.toMutableMap()
+            var changed = false
+            for (updated in updatedRecords) {
+                val existing = current[updated.shortcutKey]
+                if (existing != null && existing != updated) {
+                    current[updated.shortcutKey] = updated
+                    changed = true
+                }
+            }
+            if (changed) {
+                _pinnedShortcuts.value = current
+                savePinnedShortcutsLocked(current)
+            }
+        }
+    }
+
+    private fun removeKeysAcrossAllStateLocked(keySet: Set<String>): List<PinnedShortcutRecord> {
+        val removedRecords = mutableListOf<PinnedShortcutRecord>()
+        val currentPinned = _pinnedShortcuts.value.toMutableMap()
+        var pinnedChanged = false
+        for (key in keySet) {
+            val removed = currentPinned.remove(key)
+            if (removed != null) {
+                removedRecords.add(removed)
+                pinnedChanged = true
+            }
+        }
+        if (pinnedChanged) {
+            _pinnedShortcuts.value = currentPinned
+            savePinnedShortcutsLocked(currentPinned)
+        }
+
+        val newFavs = _favorites.value.filterNot { it in keySet }
+        if (newFavs.size != _favorites.value.size) {
+            _favorites.value = newFavs
+            saveListLocked("favorites", newFavs)
+        }
+
+        val newHistory = _history.value.filterNot { it in keySet }
+        if (newHistory.size != _history.value.size) {
+            _history.value = newHistory
+            saveListLocked("history", newHistory)
+        }
+
+        val newSearchHistory = _searchHistory.value.filterNot { it in keySet }
+        if (newSearchHistory.size != _searchHistory.value.size) {
+            _searchHistory.value = newSearchHistory
+            saveListLocked("search_history", newSearchHistory)
+        }
+
+        val newRecent = _recentlyUpdated.value.filterNot { it in keySet }.toSet()
+        if (newRecent.size != _recentlyUpdated.value.size) {
+            _recentlyUpdated.value = newRecent
+            saveRecentlyUpdatedLocked(newRecent)
+        }
+
+        val currentAppTags = _appTags.value.toMutableMap()
+        var appTagsChanged = false
+        for (key in keySet) {
+            if (currentAppTags.remove(key) != null) appTagsChanged = true
+        }
+        if (appTagsChanged) {
+            _appTags.value = currentAppTags
+            saveAppTagsLocked(currentAppTags)
+        }
+
+        val currentOrders = _tagAppOrders.value.toMutableMap()
+        var ordersChanged = false
+        currentOrders.forEach { (tagId, list) ->
+            val filtered = list.filterNot { it in keySet }
+            if (filtered.size != list.size) {
+                currentOrders[tagId] = filtered
+                ordersChanged = true
+            }
+        }
+        if (ordersChanged) {
+            _tagAppOrders.value = currentOrders
+            saveTagAppOrdersLocked(currentOrders)
+        }
+
+        val currentLabels = _customLabels.value.toMutableMap()
+        var labelsChanged = false
+        for (key in keySet) {
+            if (currentLabels.remove(key) != null) labelsChanged = true
+        }
+        if (labelsChanged) {
+            _customLabels.value = currentLabels
+            saveMapLocked("custom_labels", currentLabels)
+        }
+
+        return removedRecords
+    }
+
+    fun onPackageRemoved(packageName: String, user: UserHandle = Process.myUserHandle()): List<String> {
         val isPersonalProfile = user == Process.myUserHandle()
         val hashSuffix = "#${user.hashCode()}"
         val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
@@ -727,6 +1004,22 @@ class AppActionsManager(context: Context) {
             userManager?.getSerialNumberForUser(user) ?: -1L
         } catch (_: Exception) {
             -1L
+        }
+        val resolvedShortcutSerial = ShortcutHelper.resolveUserSerial(context, user)
+        val isTargetProfileAvailable = context.isUserUnlockedSafe() && (
+            isPersonalProfile || (userManager != null && try {
+                !userManager.isQuietModeEnabled(user) && userManager.isUserUnlocked(user)
+            } catch (_: Throwable) {
+                false
+            })
+        )
+        val shouldCleanShortcuts = resolvedShortcutSerial >= 0L &&
+            isTargetProfileAvailable &&
+            !ShortcutHelper.isPackageInstalledForUser(context, packageName, user)
+        val shortcutPkgPrefix = if (shouldCleanShortcuts) {
+            ShortcutKey.packagePrefix(resolvedShortcutSerial, packageName)
+        } else {
+            null
         }
         val serialSuffix = if (serialNumber >= 0L) "#$serialNumber" else hashSuffix
         val migrationDone = isProfileKeyMigrationDone()
@@ -743,6 +1036,9 @@ class AppActionsManager(context: Context) {
         val matchOnlySerial = serialNumber >= 0L && (migrationDone || hashMatchesOtherProfileSerial)
 
         fun matchesRemovedPackage(key: String): Boolean {
+            if (shortcutPkgPrefix != null && key.startsWith(shortcutPkgPrefix)) {
+                return true
+            }
             return if (isPersonalProfile) {
                 key == packageName || (key.startsWith("$packageName/") && !key.contains('#'))
             } else if (matchOnlySerial) {
@@ -752,7 +1048,21 @@ class AppActionsManager(context: Context) {
             }
         }
 
-        synchronized(stateLock) {
+        return synchronized(stateLock) {
+            val removedShortcutKeys = mutableListOf<String>()
+            if (shortcutPkgPrefix != null) {
+                val currentPinned = _pinnedShortcuts.value.toMutableMap()
+                val toRemove = currentPinned.keys.filter { it.startsWith(shortcutPkgPrefix) }
+                if (toRemove.isNotEmpty()) {
+                    toRemove.forEach {
+                        currentPinned.remove(it)
+                        removedShortcutKeys.add(it)
+                    }
+                    _pinnedShortcuts.value = currentPinned
+                    savePinnedShortcutsLocked(currentPinned)
+                }
+            }
+
             val newRecent = _recentlyUpdated.value.filterNot(::matchesRemovedPackage).toSet()
             if (newRecent.size != _recentlyUpdated.value.size) {
                 _recentlyUpdated.value = newRecent
@@ -813,6 +1123,8 @@ class AppActionsManager(context: Context) {
                 _customLabels.value = currentLabels
                 saveMapLocked("custom_labels", currentLabels)
             }
+
+            removedShortcutKeys
         }
     }
 
@@ -1033,7 +1345,8 @@ class AppActionsManager(context: Context) {
         val customLabels: Map<String, String>,
         val favorites: List<String>,
         val tagAppOrders: Map<String, List<String>>,
-        val customCharMappings: Map<String, Char>
+        val customCharMappings: Map<String, Char>,
+        val pinnedShortcuts: List<PinnedShortcutRecord>
     )
 
     fun exportTagsBackupToUri(uri: Uri, apps: List<AppInfo> = emptyList()) {
@@ -1044,7 +1357,8 @@ class AppActionsManager(context: Context) {
                 customLabels = _customLabels.value,
                 favorites = _favorites.value,
                 tagAppOrders = _tagAppOrders.value,
-                customCharMappings = _customCharMappings.value
+                customCharMappings = _customCharMappings.value,
+                pinnedShortcuts = _pinnedShortcuts.value.values.toList()
             )
         }
         backupManager.exportTagsBackupToUri(
@@ -1055,7 +1369,8 @@ class AppActionsManager(context: Context) {
             favorites = snapshot.favorites,
             tagAppOrders = snapshot.tagAppOrders,
             customCharMappings = snapshot.customCharMappings,
-            apps = apps
+            apps = apps,
+            pinnedShortcuts = snapshot.pinnedShortcuts
         )
     }
 
@@ -1073,8 +1388,53 @@ class AppActionsManager(context: Context) {
         onLanguageRestored: ((String) -> Unit)? = null
     ) {
         var languageToApply: String? = null
+        var restoredShortcutsCount = 0
+
+        val installedOnlyApps = installedApps.filter { !it.isPinnedShortcut }
+        val installedPackagesBySerial = mutableMapOf<Long, MutableSet<String>>()
+        if (installedOnlyApps.isNotEmpty()) {
+            val serialCache = mutableMapOf<UserHandle, Long>()
+            for (app in installedOnlyApps) {
+                val resolvedSerial = serialCache.getOrPut(app.userHandle) {
+                    ShortcutHelper.resolveUserSerial(context, app.userHandle)
+                }
+                if (resolvedSerial >= 0L) {
+                    installedPackagesBySerial.getOrPut(resolvedSerial) { mutableSetOf() }.add(app.packageName)
+                }
+            }
+        }
 
         synchronized(stateLock) {
+            val mergedPinnedShortcuts = _pinnedShortcuts.value.toMutableMap()
+            if (preview.pinnedShortcuts.isNotEmpty()) {
+                val myUser = Process.myUserHandle()
+                val myUserSerial = ShortcutHelper.resolveUserSerial(context, myUser)
+                var pinnedChanged = false
+                for (record in preview.pinnedShortcuts) {
+                    val isInstalledOnTargetProfile = if (installedOnlyApps.isEmpty()) {
+                        true
+                    } else {
+                        val pkgSet = installedPackagesBySerial[record.userSerialNumber]
+                        if (pkgSet != null && record.packageName in pkgSet) {
+                            true
+                        } else if (record.profileType == ProfileType.PERSONAL && record.userSerialNumber == myUserSerial) {
+                            ShortcutHelper.isPackageInstalledForUser(context, record.packageName, myUser)
+                        } else {
+                            false
+                        }
+                    }
+                    if (isInstalledOnTargetProfile) {
+                        mergedPinnedShortcuts[record.shortcutKey] = record
+                        restoredShortcutsCount++
+                        pinnedChanged = true
+                    }
+                }
+                if (pinnedChanged) {
+                    _pinnedShortcuts.value = mergedPinnedShortcuts
+                    savePinnedShortcutsLocked(mergedPinnedShortcuts)
+                }
+            }
+
             val currentTags = _tags.value.toMutableList()
             val existingIds = currentTags.mapTo(HashSet()) { it.id }
             val nameToId = currentTags.associate { it.name.lowercase().trim() to it.id }.toMutableMap()
@@ -1124,15 +1484,20 @@ class AppActionsManager(context: Context) {
             _tags.value = dedupedTags
             saveTagsLocked(dedupedTags)
 
-            val packageToApps = installedApps.groupBy { it.packageName }
-            val componentMap = installedApps.associateBy { it.componentKey }
+            val packageToApps = installedOnlyApps.groupBy { it.packageName }
+            val componentMap = installedOnlyApps.associateBy { it.componentKey }
             val currentAppTags = _appTags.value.toMutableMap()
 
             preview.parsedAssignments.forEach { (targetKey, tagNames) ->
                 val resolvedIds = tagNames.mapNotNull { nameToId[it.lowercase().trim()] }
                 if (resolvedIds.isEmpty()) return@forEach
 
-                if (targetKey.contains("/")) {
+                if (ShortcutKey.isShortcutKey(targetKey)) {
+                    if (!mergedPinnedShortcuts.containsKey(targetKey)) return@forEach
+                    val list = currentAppTags[targetKey]?.toMutableList() ?: mutableListOf()
+                    resolvedIds.forEach { id -> if (id !in list) list.add(id) }
+                    currentAppTags[targetKey] = list
+                } else if (targetKey.contains("/")) {
                     val list = currentAppTags[targetKey]?.toMutableList() ?: mutableListOf()
                     resolvedIds.forEach { id -> if (id !in list) list.add(id) }
                     currentAppTags[targetKey] = list
@@ -1156,7 +1521,12 @@ class AppActionsManager(context: Context) {
             saveAppTagsLocked(currentAppTags)
 
             if (preview.customLabels.isNotEmpty()) {
-                applyAppLabelsLocked(preview.customLabels)
+                val filteredLabels = preview.customLabels.filterKeys { key ->
+                    !ShortcutKey.isShortcutKey(key) || mergedPinnedShortcuts.containsKey(key)
+                }
+                if (filteredLabels.isNotEmpty()) {
+                    applyAppLabelsLocked(filteredLabels)
+                }
             }
 
             if (preview.favorites.isNotEmpty()) {
@@ -1171,6 +1541,10 @@ class AppActionsManager(context: Context) {
                                 resolvedFavorites.add(newKey)
                             }
                         }
+                    } else if (ShortcutKey.isShortcutKey(favKey)) {
+                        if (mergedPinnedShortcuts.containsKey(favKey) && !resolvedFavorites.contains(favKey)) {
+                            resolvedFavorites.add(favKey)
+                        }
                     } else {
                         if (componentMap.containsKey(favKey)) {
                             if (!resolvedFavorites.contains(favKey)) {
@@ -1181,7 +1555,7 @@ class AppActionsManager(context: Context) {
                             if (!resolvedFavorites.contains(appKey)) {
                                 resolvedFavorites.add(appKey)
                             }
-                        } else if (installedApps.isEmpty()) {
+                        } else if (installedOnlyApps.isEmpty()) {
                             if (!resolvedFavorites.contains(favKey)) {
                                 resolvedFavorites.add(favKey)
                             }
@@ -1200,7 +1574,12 @@ class AppActionsManager(context: Context) {
                 preview.tagAppOrders.forEach { (tagName, orderList) ->
                     val tagId = nameToId[tagName.lowercase().trim()]
                     if (tagId != null && orderList.isNotEmpty()) {
-                        currentOrders[tagId] = orderList
+                        val filteredOrder = orderList.filter { key ->
+                            !ShortcutKey.isShortcutKey(key) || mergedPinnedShortcuts.containsKey(key)
+                        }
+                        if (filteredOrder.isNotEmpty()) {
+                            currentOrders[tagId] = filteredOrder
+                        }
                     }
                 }
                 _tagAppOrders.value = currentOrders
@@ -1295,6 +1674,9 @@ class AppActionsManager(context: Context) {
         if (preview.favorites.isNotEmpty()) {
             parts.add(context.getString(R.string.toast_backup_import_favorites, preview.favorites.size))
         }
+        if (restoredShortcutsCount > 0) {
+            parts.add(context.getString(R.string.toast_backup_import_shortcuts, restoredShortcutsCount))
+        }
         if (preview.settings.isNotEmpty()) {
             parts.add(context.getString(R.string.toast_backup_import_settings))
         }
@@ -1357,6 +1739,25 @@ class AppActionsManager(context: Context) {
         }
 
         showToast(context.getString(R.string.toast_applied_tags, preview.tags.size, preview.matchedAppsCount))
+    }
+
+    private fun savePinnedShortcutsLocked(map: Map<String, PinnedShortcutRecord>) {
+        val snapshot = map.values.toList()
+        enqueueStorageWrite {
+            prefs.edit().putString("pinned_shortcuts", PinnedShortcutJsonCodec.encodeList(snapshot)).apply()
+        }
+    }
+
+    private fun loadPinnedShortcuts(): Map<String, PinnedShortcutRecord> {
+        val raw = prefs.getString("pinned_shortcuts", null) ?: return emptyMap()
+        return try {
+            val decoded = PinnedShortcutJsonCodec.decodeList(raw, PinnedShortcutJsonCodec.MAX_IMPORTED_SHORTCUTS)
+            val map = LinkedHashMap<String, PinnedShortcutRecord>(decoded.size)
+            decoded.forEach { map[it.shortcutKey] = it }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     private fun saveListLocked(key: String, list: List<String>) {

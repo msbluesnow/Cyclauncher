@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 
 /**
  * Represents an item that can be stored and displayed in the launcher's Favorites list.
- * Can be either an individual application or a grouped tag folder.
+ * Can be an individual application, a pinned app shortcut, or a grouped tag folder.
  */
 @Immutable
 sealed class FavoriteItem {
@@ -14,6 +14,12 @@ sealed class FavoriteItem {
     /** An individual application shortcut in favorites. */
     @Immutable
     data class App(val appInfo: AppInfo) : FavoriteItem() {
+        override val key: String = appInfo.componentKey
+    }
+
+    /** A pinned app shortcut in favorites. */
+    @Immutable
+    data class Shortcut(val appInfo: AppInfo) : FavoriteItem() {
         override val key: String = appInfo.componentKey
     }
 
