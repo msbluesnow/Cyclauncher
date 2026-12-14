@@ -10,7 +10,12 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.request.crossfade
 import dev.msbs.cyclauncher.coil.AppIconFetcher
+import dev.msbs.cyclauncher.coil.AppIconKeyer
+import dev.msbs.cyclauncher.coil.ShortcutIconFetcher
+import dev.msbs.cyclauncher.coil.ShortcutIconKey
+import dev.msbs.cyclauncher.coil.ShortcutIconKeyer
 import dev.msbs.cyclauncher.icons.IconShapeHelper
+import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.utils.LocaleUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +36,9 @@ class CyclauncherApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        ShortcutHelper.iconPrewarmKeyFactory = { key ->
+            ShortcutIconKey(shortcutKey = key, includeBadge = true)
+        }
         LocaleUtils.applyLocaleToApplication(this)
         lastConfig = Configuration(resources.configuration)
         appScope.launch {
@@ -47,10 +55,15 @@ class CyclauncherApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: Context): ImageLoader {
+        ShortcutHelper.iconPrewarmKeyFactory = { key ->
+            ShortcutIconKey(shortcutKey = key, includeBadge = true)
+        }
         val loader = ImageLoader.Builder(context)
             .components {
-                add(dev.msbs.cyclauncher.coil.AppIconKeyer())
+                add(AppIconKeyer())
                 add(AppIconFetcher.Factory(context))
+                add(ShortcutIconKeyer())
+                add(ShortcutIconFetcher.Factory(context))
             }
             .memoryCache {
                 MemoryCache.Builder()

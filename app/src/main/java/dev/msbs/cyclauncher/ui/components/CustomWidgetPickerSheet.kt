@@ -181,6 +181,7 @@ private fun AppWidgetProviderInfo.safeLabel(pm: PackageManager): String {
  * Discovers and groups all available widget providers across installed applications and user profiles.
  */
 suspend fun discoverAppWidgetGroups(context: Context, apps: List<AppInfo>): List<AppWidgetGroup> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val installedApps = apps.filter { !it.isPinnedShortcut }
     val manager = AppWidgetManager.getInstance(context)
     val pm = context.packageManager
     val userManager = context.getSystemService(Context.USER_SERVICE) as? android.os.UserManager
@@ -203,7 +204,7 @@ suspend fun discoverAppWidgetGroups(context: Context, apps: List<AppInfo>): List
 
     // 2. Discover via package-level query for each known installed app/profile pair.
     val alreadyLoaded = providers.map { it.provider.packageName to it.safeProfile() }.toSet()
-    val packageNames = apps.map { it.packageName }.toSet()
+    val packageNames = installedApps.map { it.packageName }.toSet()
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         for (pkg in packageNames) {
@@ -222,8 +223,8 @@ suspend fun discoverAppWidgetGroups(context: Context, apps: List<AppInfo>): List
     // 3. Deduplicate and group by (packageName, profile) with pre-resolved labels on Dispatchers.IO.
     // Note: Synthetic AppWidgetProviderInfo() broadcast-receiver fallbacks are intentionally omitted
     // because unparcelled synthetic instances lack valid providerInfo/profile metadata and crash on bind/preview.
-    val appsByPackageAndProfile = apps.associateBy { it.packageName to it.userHandle }
-    val personalAppsByPackage = apps.filter { it.userHandle == myUserHandle }.associateBy { it.packageName }
+    val appsByPackageAndProfile = installedApps.associateBy { it.packageName to it.userHandle }
+    val personalAppsByPackage = installedApps.filter { it.userHandle == myUserHandle }.associateBy { it.packageName }
     providers
         .distinctBy { it.provider.flattenToString() to it.safeProfile() }
         .groupBy { it.provider.packageName to it.safeProfile() }

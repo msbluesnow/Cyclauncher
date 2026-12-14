@@ -6,12 +6,19 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -20,29 +27,43 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.msbs.cyclauncher.coil.IconEpochManager
+import dev.msbs.cyclauncher.coil.ShortcutIconFetcher
 import dev.msbs.cyclauncher.data.AppActionsManager
+import dev.msbs.cyclauncher.icons.IconShapeHelper
 import dev.msbs.cyclauncher.model.PinnedShortcutJsonCodec
 import dev.msbs.cyclauncher.model.PinnedShortcutRecord
 import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
+import dev.msbs.cyclauncher.ui.components.AppOutlinedTextField
 import dev.msbs.cyclauncher.ui.theme.AccentColor
+import dev.msbs.cyclauncher.ui.theme.LocalAnimationsEnabled
+import dev.msbs.cyclauncher.ui.theme.LocalPopupAlpha
+import dev.msbs.cyclauncher.ui.theme.LocalPopupTheme
 import dev.msbs.cyclauncher.ui.theme.PopupTheme
 import dev.msbs.cyclauncher.ui.theme.PrimaryTextColor
 import dev.msbs.cyclauncher.utils.LocaleUtils
@@ -89,11 +110,18 @@ class PinShortcutActivity : ComponentActivity() {
 
         val safeCtx = getSafeStorageContext()
         val prefs = safeCtx.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
-        val popupTheme = PopupTheme.fromName(prefs.getString("popup_theme", PopupTheme.DARK.name) ?: PopupTheme.DARK.name)
+        val popupTheme = PopupTheme.fromName(
+            prefs.getString("popup_theme", PopupTheme.DARK.name) ?: PopupTheme.DARK.name
+        )
         val popupAlpha = try {
             prefs.getFloat("popup_alpha", 0.81f).coerceIn(0f, 1f)
         } catch (_: Throwable) {
             0.81f
+        }
+        val animationsEnabled = try {
+            prefs.getBoolean("animations_enabled", true)
+        } catch (_: Throwable) {
+            true
         }
         val savedAccent = prefs.getString("accent_color", AccentColor.SKY.name) ?: AccentColor.SKY.name
         val accentColor = if (savedAccent == "WALLPAPER") {
@@ -118,24 +146,29 @@ class PinShortcutActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme {
-                PinShortcutConfirmContent(
-                    info = info,
-                    popupTheme = popupTheme,
-                    popupAlpha = popupAlpha,
-                    accentColor = accentColor,
-                    buttonTextColor = buttonTextColor,
-                    alreadyInFavorites = alreadyInFavorites,
-                    favoritesFull = favoritesFull,
-                    onCancel = { finish() },
-                    onConfirm = { customLabel, addToFavorites ->
-                        confirmAndPersistPin(
-                            pendingRequest = pendingRequest,
-                            actionsManager = actionsManager,
-                            customLabel = customLabel,
-                            addToFavorites = addToFavorites
-                        )
-                    }
-                )
+                CompositionLocalProvider(
+                    LocalPopupTheme provides popupTheme,
+                    LocalPopupAlpha provides popupAlpha,
+                    LocalAnimationsEnabled provides animationsEnabled
+                ) {
+                    PinShortcutConfirmContent(
+                        pendingRequest = pendingRequest,
+                        popupTheme = popupTheme,
+                        accentColor = accentColor,
+                        buttonTextColor = buttonTextColor,
+                        alreadyInFavorites = alreadyInFavorites,
+                        favoritesFull = favoritesFull,
+                        onCancel = { finish() },
+                        onConfirm = { customLabel, addToFavorites ->
+                            confirmAndPersistPin(
+                                pendingRequest = pendingRequest,
+                                actionsManager = actionsManager,
+                                customLabel = customLabel,
+                                addToFavorites = addToFavorites
+                            )
+                        }
+                    )
+                }
             }
         }
     }
@@ -222,9 +255,8 @@ class PinShortcutActivity : ComponentActivity() {
 
 @Composable
 private fun PinShortcutConfirmContent(
-    info: ShortcutHelper.ExtractedPinShortcut,
+    pendingRequest: ShortcutHelper.PendingPinRequest,
     popupTheme: PopupTheme,
-    popupAlpha: Float,
     accentColor: AccentColor,
     buttonTextColor: PrimaryTextColor,
     alreadyInFavorites: Boolean,
@@ -232,47 +264,132 @@ private fun PinShortcutConfirmContent(
     onCancel: () -> Unit,
     onConfirm: suspend (customLabel: String, addToFavorites: Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val info = pendingRequest.info
+    val dialogShape = RoundedCornerShape(20.dp)
+
     var labelText by remember(info.shortcutKey) { mutableStateOf(info.shortLabel) }
     var addToFavorites by remember(info.shortcutKey) { mutableStateOf(!favoritesFull) }
     var isSubmitting by remember { mutableStateOf(false) }
 
+    // Load preview icon directly from the PinItemRequest's ShortcutInfo (not in FLAG_MATCH_PINNED yet)
+    val previewSizePx = remember(density) { with(density) { 52.dp.roundToPx() }.coerceIn(96, 256) }
+    val previewBitmap by produceState<ImageBitmap?>(initialValue = null, key1 = info.shortcutKey) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                val rawPreview = pendingRequest.loadPreviewDrawable(context)
+                val parentDrawable = ShortcutIconFetcher.resolveParentAppDrawable(
+                    context = context,
+                    packageName = info.packageName,
+                    parentActivityName = info.parentActivityName,
+                    targetUser = info.userHandle,
+                    allowLauncherAppsQuery = true
+                )
+                val mainDrawable = rawPreview ?: parentDrawable ?: context.packageManager.defaultActivityIcon
+                val hasOwnShortcutIcon = rawPreview != null
+                ShortcutIconFetcher.renderShapedShortcutBitmap(
+                    context = context,
+                    mainDrawable = mainDrawable,
+                    sizePx = previewSizePx,
+                    hasOwnShortcutIcon = hasOwnShortcutIcon,
+                    badgeDrawable = if (hasOwnShortcutIcon) parentDrawable else null
+                )?.asImageBitmap()
+            } catch (_: Throwable) {
+                null
+            }
+        }
+    }
+
+    val iconShape by produceState(
+        initialValue = IconShapeHelper.getCachedComposeShape() ?: IconShapeHelper.defaultComposeShape,
+        key1 = context
+    ) {
+        value = IconShapeHelper.resolveComposeShapeAsync(context)
+    }
+
     AlertDialog(
         onDismissRequest = { if (!isSubmitting) onCancel() },
-        containerColor = popupTheme.solidBackgroundColor(popupAlpha.coerceAtLeast(0.85f)),
-        titleContentColor = popupTheme.contentColor,
+        modifier = Modifier.border(1.dp, popupTheme.borderColor, dialogShape),
+        tonalElevation = 0.dp,
+        containerColor = popupTheme.solidBackgroundColor,
+        titleContentColor = accentColor.color,
         textContentColor = popupTheme.contentColor,
-        shape = RoundedCornerShape(20.dp),
+        shape = dialogShape,
         title = {
             Text(
                 text = stringResource(R.string.pin_shortcut_dialog_title),
-                fontWeight = FontWeight.Bold,
-                color = popupTheme.contentColor
+                color = accentColor.color,
+                fontWeight = FontWeight.Bold
             )
         },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                val parentLabel = info.parentAppLabel
-                if (!parentLabel.isNullOrBlank()) {
-                    Text(
-                        text = parentLabel,
-                        fontSize = 13.sp,
-                        color = popupTheme.secondaryContentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                // Preview header: shaped shortcut icon + shortcut/parent app labels
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(popupTheme.contentColor.copy(alpha = 0.06f))
+                        .border(1.dp, popupTheme.borderColor, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val bmp = previewBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = info.shortLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(48.dp)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(iconShape)
+                                .background(popupTheme.contentColor.copy(alpha = 0.10f))
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = labelText.trim().ifEmpty { info.shortLabel },
+                            color = popupTheme.contentColor,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val parentLabel = info.parentAppLabel
+                        if (!parentLabel.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = parentLabel,
+                                fontSize = 12.5.sp,
+                                color = popupTheme.secondaryContentColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
-                OutlinedTextField(
+                // Editable custom name field honoring LocalAnimationsEnabled
+                AppOutlinedTextField(
                     value = labelText,
                     onValueChange = { updated ->
                         labelText = updated.take(PinnedShortcutJsonCodec.MAX_LABEL_LENGTH)
                     },
                     singleLine = true,
                     enabled = !isSubmitting,
+                    textStyle = TextStyle(color = popupTheme.contentColor, fontSize = 15.sp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = accentColor.color,
                         unfocusedBorderColor = popupTheme.borderColor,
@@ -280,27 +397,37 @@ private fun PinShortcutConfirmContent(
                         unfocusedTextColor = popupTheme.contentColor,
                         cursorColor = accentColor.color
                     ),
+                    cursorColor = accentColor.color,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(2.dp))
-
+                // "Add to Favorites" checkbox row
+                val checkboxEnabled = !isSubmitting && !favoritesFull && !alreadyInFavorites
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = checkboxEnabled) {
+                            addToFavorites = !addToFavorites
+                        }
+                        .padding(vertical = 2.dp)
                 ) {
                     Checkbox(
                         checked = alreadyInFavorites || addToFavorites,
                         onCheckedChange = { checked ->
-                            if (!favoritesFull && !alreadyInFavorites) {
+                            if (checkboxEnabled) {
                                 addToFavorites = checked
                             }
                         },
-                        enabled = !isSubmitting && !favoritesFull && !alreadyInFavorites,
+                        enabled = checkboxEnabled,
                         colors = CheckboxDefaults.colors(
                             checkedColor = accentColor.color,
                             uncheckedColor = popupTheme.secondaryContentColor,
-                            checkmarkColor = buttonTextColor.color
+                            checkmarkColor = buttonTextColor.color,
+                            disabledCheckedColor = accentColor.color.copy(alpha = 0.45f),
+                            disabledUncheckedColor = popupTheme.secondaryContentColor.copy(alpha = 0.45f)
                         )
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -323,7 +450,8 @@ private fun PinShortcutConfirmContent(
         dismissButton = {
             TextButton(
                 onClick = { if (!isSubmitting) onCancel() },
-                enabled = !isSubmitting
+                enabled = !isSubmitting,
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
                     text = stringResource(R.string.common_cancel),
@@ -343,14 +471,17 @@ private fun PinShortcutConfirmContent(
                 enabled = !isSubmitting,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accentColor.color,
-                    contentColor = buttonTextColor.color
+                    contentColor = buttonTextColor.color,
+                    disabledContainerColor = accentColor.color.copy(alpha = 0.35f),
+                    disabledContentColor = buttonTextColor.color.copy(alpha = 0.45f)
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(
                     text = stringResource(R.string.pin_shortcut_dialog_confirm),
                     fontWeight = FontWeight.Bold,
-                    color = buttonTextColor.color
+                    color = buttonTextColor.color,
+                    fontSize = 14.sp
                 )
             }
         }

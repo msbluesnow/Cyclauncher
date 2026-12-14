@@ -102,6 +102,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -290,9 +291,10 @@ fun HighlightScreen(
             ) {
                 // Compact Highlight Section Squares Dock (Accordion Layout)
                 val configuration = LocalConfiguration.current
+                val installedAppsCount = remember(apps) { apps.count { !it.isPinnedShortcut } }
                 val sections = remember(
                     configuration,
-                    apps.size,
+                    installedAppsCount,
                     untaggedApps.size,
                     todayUpdates.size,
                     todayInstalls.size,
@@ -309,7 +311,7 @@ fun HighlightScreen(
                                 section = HighlightSection.OVERVIEW,
                                 title = context.getString(R.string.highlight_section_overview),
                                 icon = Icons.Outlined.AutoAwesome,
-                                count = apps.size
+                                count = installedAppsCount
                             )
                         )
                         put(
@@ -487,7 +489,7 @@ fun HighlightScreen(
                                             HighlightSectionHeader(
                                                 title = stringResource(R.string.highlight_section_overview),
                                                 icon = Icons.Outlined.AutoAwesome,
-                                                count = apps.size,
+                                                count = installedAppsCount,
                                                 showCount = false,
                                                 accentColor = accentColor,
                                                 primaryTextColor = primaryTextColor,
@@ -504,7 +506,7 @@ fun HighlightScreen(
                                                 modifier = Modifier.padding(top = 10.dp, bottom = 12.dp)
                                             )
                                             OverviewMetricsContent(
-                                                totalApps = apps.size,
+                                                totalApps = installedAppsCount,
                                                 tagsCount = tags.size,
                                                 favoritesCount = favoriteItems.size,
                                                 historyCount = historyApps.size,
@@ -1041,7 +1043,7 @@ private fun HighlightAppsRow(
         ) {
             items(apps, key = { it.componentKey }) { app ->
                 val hasTags = (appTagsMap[app.componentKey]?.isNotEmpty() == true) ||
-                    (app.profileType == dev.msbs.cyclauncher.model.ProfileType.PERSONAL && appTagsMap[app.packageName]?.isNotEmpty() == true)
+                    (app.profileType == dev.msbs.cyclauncher.model.ProfileType.PERSONAL && !app.isPinnedShortcut && appTagsMap[app.packageName]?.isNotEmpty() == true)
                 RecentAppChip(
                     app = app,
                     hasTags = hasTags,
@@ -1210,6 +1212,7 @@ private fun RecentAppChip(
             .clip(RoundedCornerShape(12.dp))
             .background(primaryTextColor.capsuleColor(0.08f))
             .border(1.dp, primaryTextColor.color.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+            .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
             .appItemGestures(app.componentKey, onClick, onLongClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

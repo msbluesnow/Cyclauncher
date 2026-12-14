@@ -1028,7 +1028,9 @@ private fun SnakeAppIcon(
             contentDescription = app.label,
             contentScale = ContentScale.Fit,
             colorFilter = colorFilter,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
         )
 
         if (isEditMode) {

@@ -102,7 +102,7 @@
             android:excludeFromRecents="true"
             android:autoRemoveFromRecents="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.Cyclauncher.Transparent">
+            android:theme="@style/Theme.Cyclauncher.PinConfirm">
 
             <intent-filter>
                 <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />

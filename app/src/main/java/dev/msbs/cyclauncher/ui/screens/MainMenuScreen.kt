@@ -631,7 +631,7 @@ fun MainMenuScreen(
             val currentTaggedApps = remember(tags, appTags, tagAppOrders, apps, currentTag.id) {
                 val rawApps = apps.filter { app ->
                     val tagIds = appTags[app.componentKey]
-                        ?: (if (app.profileType == dev.msbs.cyclauncher.model.ProfileType.PERSONAL) appTags[app.packageName] else null)
+                        ?: (if (app.profileType == dev.msbs.cyclauncher.model.ProfileType.PERSONAL && !app.isPinnedShortcut) appTags[app.packageName] else null)
                         ?: emptyList()
                     tagIds.contains(currentTag.id)
                 }
@@ -2005,7 +2005,9 @@ private fun FavoritesSection(
                                             contentDescription = item.appInfo.label,
                                             contentScale = ContentScale.Fit,
                                             colorFilter = favoriteColorFilter,
-                                            modifier = Modifier.size(48.dp)
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .graphicsLayer { if (!item.appInfo.isEnabled) this.alpha = 0.48f }
                                         )
                                     } else {
                                         AppIconItem(
@@ -2013,6 +2015,29 @@ private fun FavoritesSection(
                                             colorFilter = favoriteColorFilter,
                                             onClick = { onAppClick(itemKey) },
                                             onLongClick = { offset -> onAppLongClick(currentAppItem.appInfo, offset) }
+                                        )
+                                    }
+                                }
+
+                                is FavoriteItem.Shortcut -> {
+                                    val currentShortcutItem by rememberUpdatedState(item)
+                                    if (isReorderMode) {
+                                        val painter = rememberAppIconPainter(item.appInfo.iconKey, 48)
+                                        Image(
+                                            painter = painter,
+                                            contentDescription = item.appInfo.label,
+                                            contentScale = ContentScale.Fit,
+                                            colorFilter = favoriteColorFilter,
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .graphicsLayer { if (!item.appInfo.isEnabled) this.alpha = 0.48f }
+                                        )
+                                    } else {
+                                        AppIconItem(
+                                            app = item.appInfo,
+                                            colorFilter = favoriteColorFilter,
+                                            onClick = { onAppClick(itemKey) },
+                                            onLongClick = { offset -> onAppLongClick(currentShortcutItem.appInfo, offset) }
                                         )
                                     }
                                 }
@@ -2055,9 +2080,6 @@ private fun FavoritesSection(
                                         monochromeTags = monochromeTags,
                                         modifier = tagModifier
                                     )
-                                }
-                                is FavoriteItem.Shortcut -> {
-                                    // Implemented in Stage 2 (ui-shortcuts)
                                 }
                             }
                         }

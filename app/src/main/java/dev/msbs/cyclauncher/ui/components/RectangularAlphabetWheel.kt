@@ -434,6 +434,7 @@ fun AppsGrid(
                 .graphicsLayer {
                     translationX = x
                     translationY = y
+                    if (!app.isEnabled) alpha = 0.48f
                 }
                 .border(
                     width = 1.dp,

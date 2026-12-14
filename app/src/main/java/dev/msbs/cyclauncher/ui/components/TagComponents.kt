@@ -249,7 +249,9 @@ private fun MiniAppIconPreview(
         painter = painter,
         contentDescription = null,
         colorFilter = colorFilter,
-        modifier = Modifier.size(sizeDp),
+        modifier = Modifier
+            .size(sizeDp)
+            .graphicsLayer { if (!app.isEnabled) alpha = 0.48f },
         contentScale = ContentScale.Fit
     )
 }
@@ -892,7 +894,9 @@ private fun TagFolderAppItem(
                 painter = iconPainter,
                 contentDescription = app.label,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(48.dp)
+                modifier = Modifier
+                    .size(48.dp)
+                    .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
             )
 
             if (isEditMode) {
@@ -925,7 +929,9 @@ private fun TagFolderAppItem(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
         )
     }
 }

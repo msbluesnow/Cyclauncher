@@ -1,6 +1,8 @@
 package dev.msbs.cyclauncher.ui.components
 
+import dev.msbs.cyclauncher.coil.ShortcutIconKey
 import dev.msbs.cyclauncher.model.AppInfo
+import dev.msbs.cyclauncher.model.ShortcutKey
 import dev.msbs.cyclauncher.HandSide
 import dev.msbs.cyclauncher.ui.theme.AccentColor
 import dev.msbs.cyclauncher.ui.theme.PrimaryTextColor
@@ -57,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
@@ -394,23 +397,43 @@ fun ScreenTopBar(
 }
 
 /**
- * Loads an app icon asynchronously via Coil.
+ * Loads an app or app shortcut icon asynchronously via Coil.
  */
 @Composable
-fun rememberAppIconPainter(iconKey: String, sizeDp: Int = 48): Painter {
+fun rememberAppIconPainter(
+    iconKey: String,
+    sizeDp: Int = 48,
+    includeShortcutBadge: Boolean = sizeDp > 22
+): Painter {
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val iconPackVersion = LocalIconPackVersion.current
-    val pkgName = iconKey.substringBefore('/').substringBefore('#')
+    val isShortcut = ShortcutKey.isShortcutKey(iconKey)
+    val pkgName = if (isShortcut) {
+        ShortcutKey.parse(iconKey)?.packageName.orEmpty()
+    } else {
+        iconKey.substringBefore('/').substringBefore('#')
+    }
     val epoch = dev.msbs.cyclauncher.coil.IconEpochManager.observeEpoch(pkgName)
     val clearVersion = dev.msbs.cyclauncher.coil.IconEpochManager.observeGlobalClearVersion()
     val shapeGen = dev.msbs.cyclauncher.icons.IconShapeHelper.shapeGeneration
     val packVersionKey = "${dev.msbs.cyclauncher.icons.IconPackManager.activePackageName.orEmpty()}@${dev.msbs.cyclauncher.icons.IconPackManager.packGeneration}"
     return rememberAsyncImagePainter(
-        model = remember(iconKey, sizeDp, density, iconPackVersion, epoch, clearVersion, shapeGen, packVersionKey) {
+        model = remember(iconKey, sizeDp, includeShortcutBadge, density, iconPackVersion, epoch, clearVersion, shapeGen, packVersionKey) {
             val px = with(density) { sizeDp.dp.roundToPx() }.coerceAtLeast(1)
+            val requestData: Any = if (isShortcut) {
+                ShortcutIconKey(
+                    shortcutKey = iconKey,
+                    includeBadge = includeShortcutBadge,
+                    epoch = epoch,
+                    iconPackVersionKey = packVersionKey,
+                    shapeGeneration = shapeGen
+                )
+            } else {
+                dev.msbs.cyclauncher.coil.AppIconKey(iconKey, epoch, packVersionKey, shapeGen)
+            }
             ImageRequest.Builder(context)
-                .data(dev.msbs.cyclauncher.coil.AppIconKey(iconKey, epoch, packVersionKey, shapeGen))
+                .data(requestData)
                 .size(px)
                 .diskCachePolicy(CachePolicy.DISABLED)
                 .memoryCachePolicy(CachePolicy.ENABLED)
@@ -536,6 +559,7 @@ fun AppIconItem(
         colorFilter = colorFilter,
         modifier = Modifier
             .size(size.dp)
+            .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
             .appItemGestures(app.componentKey, onClick, onLongClick)
     )
 }
@@ -555,6 +579,7 @@ fun AppListItem(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
             .appItemGestures(app.componentKey, onClick, onLongClick)
             .padding(vertical = 12.dp, horizontal = 16.dp),
         contentAlignment = when(textAlign) {
@@ -596,6 +621,7 @@ fun AppListItemWithIcon(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
             .appItemGestures(app.componentKey, onClick, onLongClick)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

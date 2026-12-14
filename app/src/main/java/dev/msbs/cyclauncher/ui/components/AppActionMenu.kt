@@ -1,11 +1,18 @@
 package dev.msbs.cyclauncher.ui.components
 
+import dev.msbs.cyclauncher.HandSide
 import dev.msbs.cyclauncher.model.AppInfo
+import dev.msbs.cyclauncher.model.AppShortcut
 import dev.msbs.cyclauncher.model.Tag
 import dev.msbs.cyclauncher.ui.theme.AccentColor
+import dev.msbs.cyclauncher.ui.theme.LocalAnimationsEnabled
 import dev.msbs.cyclauncher.ui.theme.PopupTheme
 import dev.msbs.cyclauncher.ui.theme.PrimaryTextColor
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -16,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,9 +38,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -47,7 +59,8 @@ import androidx.compose.ui.window.PopupProperties
 import dev.msbs.cyclauncher.R
 
 /**
- * Context action menu for an application item (favorites, tags, rename, info, uninstall).
+ * Context action menu for an application item (contextual shortcuts, favorites, tags, rename, info, uninstall)
+ * or a pinned app shortcut (favorites, tags, rename, open parent app, app info, unpin — never uninstall).
  */
 @Composable
 fun AppActionMenu(
@@ -60,15 +73,28 @@ fun AppActionMenu(
     onInfo: () -> Unit,
     onRename: () -> Unit,
     onTagsClick: () -> Unit,
+    contextualShortcuts: List<AppShortcut> = emptyList(),
+    pinnedShortcutKeys: Set<String> = emptySet(),
+    onShortcutClick: (AppShortcut) -> Unit = {},
+    onTogglePinShortcut: (AppShortcut) -> Unit = {},
+    onOpenParentApp: () -> Unit = {},
+    onUnpinShortcut: () -> Unit = {},
+    handSide: HandSide = HandSide.RIGHT,
     accentColor: AccentColor = AccentColor.SKY,
     popupTheme: PopupTheme = PopupTheme.DARK
 ) {
-    val menuWidth = 240.dp
-    val itemsCount = 5
+    val menuWidth = 252.dp
+    val showContextualShortcuts = !app.isPinnedShortcut && contextualShortcuts.isNotEmpty()
+    val hasParentSubtitle = app.isPinnedShortcut && !app.parentAppLabel.isNullOrBlank()
+    val menuHeight = if (app.isPinnedShortcut) {
+        (61 + (if (hasParentSubtitle) 16 else 0) + 6 * 48).dp
+    } else {
+        (61 + (if (showContextualShortcuts) contextualShortcuts.size * 44 + 9 else 0) + 5 * 48).dp
+    }
     val popupOffset = rememberClampedPopupOffset(
         offset = offset,
         menuWidth = menuWidth,
-        menuHeight = (60 + itemsCount * 48).dp
+        menuHeight = menuHeight
     )
 
     Popup(
@@ -85,25 +111,61 @@ fun AppActionMenu(
                 .padding(vertical = 8.dp)
         ) {
             Column {
+                val iconPainter = rememberAppIconPainter(app.iconKey, 20, includeShortcutBadge = false)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    horizontalArrangement = if (handSide == HandSide.LEFT) Arrangement.Start else Arrangement.End,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    val iconPainter = rememberAppIconPainter(app.iconKey, 20)
-                    Image(
-                        painter = iconPainter,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = app.label,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = popupTheme.contentColor,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                    )
+                    if (handSide == HandSide.LEFT) {
+                        Image(
+                            painter = iconPainter,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Column(
+                        horizontalAlignment = if (handSide == HandSide.LEFT) Alignment.Start else Alignment.End,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = app.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = popupTheme.contentColor,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = if (handSide == HandSide.LEFT) TextAlign.Start else TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (hasParentSubtitle) {
+                            Text(
+                                text = app.parentAppLabel.orEmpty(),
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = popupTheme.secondaryContentColor,
+                                textAlign = if (handSide == HandSide.LEFT) TextAlign.Start else TextAlign.End,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (handSide == HandSide.RIGHT) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Image(
+                            painter = iconPainter,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
+                        )
+                    }
                 }
 
                 HorizontalDivider(
@@ -111,11 +173,36 @@ fun AppActionMenu(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                 )
 
+                if (showContextualShortcuts) {
+                    for (shortcut in contextualShortcuts) {
+                        ContextualShortcutRow(
+                            shortcut = shortcut,
+                            isPinned = shortcut.shortcutKey in pinnedShortcutKeys,
+                            handSide = handSide,
+                            accentColor = accentColor,
+                            popupTheme = popupTheme,
+                            onClick = {
+                                onShortcutClick(shortcut)
+                                onDismiss()
+                            },
+                            onTogglePin = {
+                                onTogglePinShortcut(shortcut)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = popupTheme.dividerColor,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                }
+
                 MenuItem(
                     text = if (isFavorite) stringResource(R.string.action_menu_remove_favorite) else stringResource(R.string.action_menu_add_favorite),
                     icon = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
                     accentColor = accentColor,
                     popupTheme = popupTheme,
+                    handSide = handSide,
                     onClick = {
                         onToggleFavorite()
                         onDismiss()
@@ -127,6 +214,7 @@ fun AppActionMenu(
                     icon = Icons.AutoMirrored.Outlined.Label,
                     accentColor = accentColor,
                     popupTheme = popupTheme,
+                    handSide = handSide,
                     onClick = {
                         onTagsClick()
                         onDismiss()
@@ -138,34 +226,180 @@ fun AppActionMenu(
                     icon = Icons.Outlined.Edit,
                     accentColor = accentColor,
                     popupTheme = popupTheme,
+                    handSide = handSide,
                     onClick = {
                         onRename()
                         onDismiss()
                     }
                 )
 
-                MenuItem(
-                    text = stringResource(R.string.action_menu_info),
-                    icon = Icons.Outlined.Info,
-                    accentColor = accentColor,
-                    popupTheme = popupTheme,
-                    onClick = {
-                        onInfo()
-                        onDismiss()
-                    }
-                )
+                if (app.isPinnedShortcut) {
+                    MenuItem(
+                        text = stringResource(R.string.action_menu_open_parent_app),
+                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                        accentColor = accentColor,
+                        popupTheme = popupTheme,
+                        handSide = handSide,
+                        onClick = {
+                            onOpenParentApp()
+                            onDismiss()
+                        }
+                    )
 
-                MenuItem(
-                    text = stringResource(R.string.action_menu_uninstall),
-                    icon = Icons.Outlined.Delete,
-                    accentColor = accentColor,
-                    popupTheme = popupTheme,
-                    onClick = {
-                        onUninstall()
-                        onDismiss()
-                    }
-                )
+                    MenuItem(
+                        text = stringResource(R.string.action_menu_info),
+                        icon = Icons.Outlined.Info,
+                        accentColor = accentColor,
+                        popupTheme = popupTheme,
+                        handSide = handSide,
+                        onClick = {
+                            onInfo()
+                            onDismiss()
+                        }
+                    )
+
+                    MenuItem(
+                        text = stringResource(R.string.action_menu_unpin_shortcut),
+                        icon = Icons.Outlined.PushPin,
+                        accentColor = accentColor,
+                        popupTheme = popupTheme,
+                        handSide = handSide,
+                        onClick = {
+                            onUnpinShortcut()
+                            onDismiss()
+                        }
+                    )
+                } else {
+                    MenuItem(
+                        text = stringResource(R.string.action_menu_info),
+                        icon = Icons.Outlined.Info,
+                        accentColor = accentColor,
+                        popupTheme = popupTheme,
+                        handSide = handSide,
+                        onClick = {
+                            onInfo()
+                            onDismiss()
+                        }
+                    )
+
+                    MenuItem(
+                        text = stringResource(R.string.action_menu_uninstall),
+                        icon = Icons.Outlined.Delete,
+                        accentColor = accentColor,
+                        popupTheme = popupTheme,
+                        handSide = handSide,
+                        onClick = {
+                            onUninstall()
+                            onDismiss()
+                        }
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun ContextualShortcutRow(
+    shortcut: AppShortcut,
+    isPinned: Boolean,
+    handSide: HandSide,
+    accentColor: AccentColor,
+    popupTheme: PopupTheme,
+    onClick: () -> Unit,
+    onTogglePin: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val iconPainter = rememberAppIconPainter(shortcut.shortcutKey, 20, includeShortcutBadge = false)
+
+    val pinTint by animateColorAsState(
+        targetValue = if (isPinned) accentColor.color else popupTheme.secondaryContentColor,
+        animationSpec = if (animationsEnabled) tween(150) else snap(),
+        label = "shortcutPinTint"
+    )
+    val pinScale by animateFloatAsState(
+        targetValue = if (isPinned) 1.08f else 1.0f,
+        animationSpec = if (animationsEnabled) tween(150) else snap(),
+        label = "shortcutPinScale"
+    )
+
+    val pinButton: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onTogglePin()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                contentDescription = if (isPinned) {
+                    stringResource(R.string.action_menu_unpin_shortcut)
+                } else {
+                    stringResource(R.string.action_menu_pin_shortcut)
+                },
+                tint = pinTint,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer {
+                        scaleX = pinScale
+                        scaleY = pinScale
+                    }
+            )
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clickable { onClick() }
+            .padding(
+                start = if (handSide == HandSide.LEFT) 16.dp else 10.dp,
+                end = if (handSide == HandSide.LEFT) 10.dp else 16.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (handSide == HandSide.LEFT) {
+            Image(
+                painter = iconPainter,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = shortcut.shortLabel,
+                color = popupTheme.contentColor,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            pinButton()
+        } else {
+            pinButton()
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = shortcut.shortLabel,
+                color = popupTheme.contentColor,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Image(
+                painter = iconPainter,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -285,27 +519,52 @@ private fun MenuItem(
     icon: ImageVector,
     accentColor: AccentColor,
     popupTheme: PopupTheme = PopupTheme.DARK,
+    handSide: HandSide = HandSide.LEFT,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = accentColor.color,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = text,
-            color = popupTheme.contentColor,
-            style = MaterialTheme.typography.bodyLarge
-        )
+        if (handSide == HandSide.LEFT) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor.color,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = text,
+                color = popupTheme.contentColor,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            Text(
+                text = text,
+                color = popupTheme.contentColor,
+                style = MaterialTheme.typography.bodyLarge,
+                textAlign = TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accentColor.color,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }
 

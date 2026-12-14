@@ -3,7 +3,10 @@ package dev.msbs.cyclauncher
 import dev.msbs.cyclauncher.data.AutoTagsPreview
 import dev.msbs.cyclauncher.data.TagsBackupPreview
 import dev.msbs.cyclauncher.model.AppInfo
+import dev.msbs.cyclauncher.model.AppShortcut
+import dev.msbs.cyclauncher.model.ShortcutKey
 import dev.msbs.cyclauncher.model.Tag
+import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.ui.theme.AccentColor
 import dev.msbs.cyclauncher.ui.theme.PopupTheme
 import dev.msbs.cyclauncher.ui.theme.PrimaryTextColor
@@ -151,16 +154,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 "android.intent.action.MANAGED_PROFILE_ADDED",
-                "android.intent.action.MANAGED_PROFILE_REMOVED",
-                "android.intent.action.PROFILE_ADDED",
-                "android.intent.action.PROFILE_REMOVED" -> {
+                "android.intent.action.PROFILE_ADDED" -> {
                     widgetUnlockGenerationState.intValue += 1
                     viewModel.onProfileAddedOrRemoved()
+                }
+                "android.intent.action.MANAGED_PROFILE_REMOVED",
+                "android.intent.action.PROFILE_REMOVED" -> {
+                    widgetUnlockGenerationState.intValue += 1
+                    val user = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_USER, android.os.UserHandle::class.java)
+                    if (user != null) {
+                        viewModel.onProfileRemoved(user)
+                    } else {
+                        viewModel.onProfileAddedOrRemoved()
+                    }
                 }
                 Intent.ACTION_USER_UNLOCKED -> {
                     initAppWidgets()
                     registerWallpaperColorsListenerIfNeeded()
                     viewModel.onUserUnlocked(application)
+                    viewModel.reconcilePinnedShortcutsAsync()
                 }
                 "android.intent.action.PROFILE_ACCESSIBLE",
                 "android.intent.action.PROFILE_INACCESSIBLE" -> {
@@ -247,37 +259,41 @@ class MainActivity : ComponentActivity() {
             val thread = android.os.HandlerThread("LauncherAppsCallbackThread").apply { start() }
             launcherAppsHandlerThread = thread
             val handler = android.os.Handler(thread.looper)
-            val callback = object : android.content.pm.LauncherApps.Callback() {
-                override fun onPackageAdded(packageName: String, user: android.os.UserHandle) {
+            val callback = ShortcutHelper.createLauncherAppsCallback(
+                onPackageAdded = { packageName, user ->
                     clearWidgetPreviewBitmapCache()
                     viewModel.onPackageAddedOrUpdated(packageName, user)
-                }
-                override fun onPackageChanged(packageName: String, user: android.os.UserHandle) {
+                },
+                onPackageChanged = { packageName, user ->
                     clearWidgetPreviewBitmapCache()
                     viewModel.onPackageAddedOrUpdated(packageName, user)
-                }
-                override fun onPackageRemoved(packageName: String, user: android.os.UserHandle) {
+                },
+                onPackageRemoved = { packageName, user ->
                     clearWidgetPreviewBitmapCache()
                     viewModel.onPackageRemoved(packageName, user)
-                }
-                override fun onPackagesAvailable(packageNames: Array<out String>, user: android.os.UserHandle, replacing: Boolean) {
+                },
+                onPackagesAvailable = { _, user, _ ->
                     if (user != android.os.Process.myUserHandle()) {
                         mainHandler.post { widgetUnlockGenerationState.intValue += 1 }
                         viewModel.onProfileAvailabilityChanged(user, isAvailable = true)
                     } else {
                         viewModel.refreshApps(force = true)
                     }
-                }
-                override fun onPackagesUnavailable(packageNames: Array<out String>, user: android.os.UserHandle, replacing: Boolean) {
-                    if (replacing) return
-                    if (user != android.os.Process.myUserHandle()) {
-                        mainHandler.post { widgetUnlockGenerationState.intValue += 1 }
-                        viewModel.onProfileAvailabilityChanged(user, isAvailable = false)
-                    } else {
-                        viewModel.refreshApps(force = true)
+                },
+                onPackagesUnavailable = { _, user, replacing ->
+                    if (!replacing) {
+                        if (user != android.os.Process.myUserHandle()) {
+                            mainHandler.post { widgetUnlockGenerationState.intValue += 1 }
+                            viewModel.onProfileAvailabilityChanged(user, isAvailable = false)
+                        } else {
+                            viewModel.refreshApps(force = true)
+                        }
                     }
+                },
+                onShortcutsChanged = { packageName, user ->
+                    viewModel.onShortcutsChanged(packageName, user)
                 }
-            }
+            )
             launcherAppsCallback = callback
             launcherApps.registerCallback(callback, handler)
         }
@@ -355,17 +371,14 @@ class MainActivity : ComponentActivity() {
                     val fastAnimSpec = remember { tween<Float>(durationMillis = 200, easing = FastOutSlowInEasing) }
                     val slideAnimSpec = remember { tween<androidx.compose.ui.unit.IntOffset>(durationMillis = 180, easing = FastOutSlowInEasing) }
 
-                    var showActionMenuFor by remember { mutableStateOf<AppInfo?>(null) }
+                    val actionMenuState by viewModel.actionMenuState.collectAsState()
                     var showRenameDialogFor by remember { mutableStateOf<AppInfo?>(null) }
                     var showTagDialogFor by remember { mutableStateOf<AppInfo?>(null) }
                     var tagToEditForDialog by remember { mutableStateOf<Tag?>(null) }
                     var isHighlightScreenVisible by remember { mutableStateOf(false) }
 
-                    var menuSource by remember { mutableStateOf("none") }
-                    var menuOffset by remember { mutableStateOf(Offset.Zero) }
-
                     val dismissTransientDialogs = {
-                        showActionMenuFor = null
+                        viewModel.dismissActionMenu()
                         showRenameDialogFor = null
                         showTagDialogFor = null
                         tagToEditForDialog = null
@@ -436,8 +449,10 @@ class MainActivity : ComponentActivity() {
                     }
 
                     LaunchedEffect(verticalPagerState.currentPage, horizontalPagerState.currentPage, isHighlightScreenVisible) {
-                        val isMenuDismissNeeded = when (menuSource) {
+                        val currentSource = viewModel.actionMenuState.value?.source ?: "none"
+                        val isMenuDismissNeeded = when (currentSource) {
                             "search" -> verticalPagerState.currentPage != 1 || horizontalPagerState.currentPage != 0 || isHighlightScreenVisible
+                            "highlight" -> !isHighlightScreenVisible || horizontalPagerState.currentPage != 0 || verticalPagerState.currentPage != 0
                             else -> verticalPagerState.currentPage != 0 || horizontalPagerState.currentPage != 0 || isHighlightScreenVisible
                         }
                         if (isMenuDismissNeeded) {
@@ -482,7 +497,7 @@ class MainActivity : ComponentActivity() {
                                         userScrollEnabled = false
                                     ) { vIndex ->
                                         if (vIndex == 0) {
-                                            val isActionMenuOpen = showActionMenuFor != null || showRenameDialogFor != null || showTagDialogFor != null || tagToEditForDialog != null
+                                            val isActionMenuOpen = actionMenuState != null || showRenameDialogFor != null || showTagDialogFor != null || tagToEditForDialog != null
                                             androidx.compose.animation.AnimatedContent(
                                                 targetState = isHighlightScreenVisible,
                                                 transitionSpec = {
@@ -518,9 +533,7 @@ class MainActivity : ComponentActivity() {
                                                         onAppClick = ::openApp,
                                                         onConfigureWidget = ::startWidgetConfiguration,
                                                         onAppLongClick = { app, offset ->
-                                                            showActionMenuFor = app
-                                                            menuOffset = offset
-                                                            menuSource = "highlight"
+                                                            viewModel.openActionMenu(app, offset, "highlight")
                                                         }
                                                     )
                                                 } else {
@@ -530,9 +543,7 @@ class MainActivity : ComponentActivity() {
                                                         isActionMenuOpen = isActionMenuOpen,
                                                         onAppClick = ::openApp,
                                                         onAppLongClick = { app, offset ->
-                                                            showActionMenuFor = app
-                                                            menuOffset = offset
-                                                            menuSource = "history_or_favorites"
+                                                            viewModel.openActionMenu(app, offset, "history_or_favorites")
                                                         },
                                                         onSwipeUp = {
                                                             scope.launch { verticalPagerState.scrollToPageCompat(1, animationsEnabled, fastAnimSpec) }
@@ -565,9 +576,7 @@ class MainActivity : ComponentActivity() {
                                                     openApp(appKey)
                                                 },
                                                 onAppLongClick = { app, offset ->
-                                                    showActionMenuFor = app
-                                                    menuOffset = offset
-                                                    menuSource = "search"
+                                                    viewModel.openActionMenu(app, offset, "search")
                                                 }
                                             )
                                         }
@@ -585,19 +594,20 @@ class MainActivity : ComponentActivity() {
 
                             LauncherDialogOverlays(
                                 viewModel = viewModel,
-                                showActionMenuFor = showActionMenuFor,
-                                menuOffset = menuOffset,
+                                actionMenuState = actionMenuState,
                                 showRenameDialogFor = showRenameDialogFor,
                                 showTagDialogFor = showTagDialogFor,
                                 tagToEditForDialog = tagToEditForDialog,
-                                onDismissActionMenu = { showActionMenuFor = null },
+                                onDismissActionMenu = { viewModel.dismissActionMenu() },
                                 onRequestRename = { showRenameDialogFor = it },
                                 onRequestTags = { showTagDialogFor = it },
                                 onDismissRename = { showRenameDialogFor = null },
                                 onDismissTagDialog = { showTagDialogFor = null },
                                 onDismissTagEdit = { tagToEditForDialog = null },
                                 onUninstallApp = ::uninstallApp,
-                                onOpenAppInfo = ::openAppInfo
+                                onOpenAppInfo = ::openAppInfo,
+                                onOpenParentApp = ::openParentApp,
+                                onLaunchShortcut = ::launchContextualShortcut
                             )
 
                             TutorialOverlay(
@@ -977,20 +987,175 @@ class MainActivity : ComponentActivity() {
         viewModel.requestReset()
     }
 
+    private fun createLaunchOptionsBundle(): Bundle? {
+        val decor = window.decorView
+        val width = decor.width.coerceAtLeast(1)
+        val height = decor.height.coerceAtLeast(1)
+        return try {
+            android.app.ActivityOptions.makeClipRevealAnimation(decor, width / 2, height / 2, width, height).toBundle()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openShortcutByKey(shortcutKey: String) {
+        clearPendingProfileLaunch()
+        if (!isUserUnlockedSafe()) {
+            Toast.makeText(this, getString(R.string.toast_shortcut_unlock_device), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val parsed = ShortcutKey.parse(shortcutKey)
+        if (parsed == null) {
+            Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val targetUser = ShortcutHelper.resolveUserHandleForSerial(this, parsed.userSerialNumber)
+        if (targetUser == null) {
+            Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (targetUser != android.os.Process.myUserHandle()) {
+            val um = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
+            val isQuiet = try { um?.isQuietModeEnabled(targetUser) == true } catch (_: Throwable) { false }
+            if (isQuiet) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    try { um?.requestQuietModeEnabled(false, targetUser) } catch (_: Throwable) {}
+                }
+                Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
+                return
+            }
+            val isUnlocked = try { um?.isUserUnlocked(targetUser) != false } catch (_: Throwable) { false }
+            if (!isUnlocked) {
+                Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+
+        val record = viewModel.getPinnedShortcut(shortcutKey)
+        val projectedApp = viewModel.apps.value.find { it.componentKey == shortcutKey }
+        val isEnabled = record?.isEnabled ?: projectedApp?.isEnabled ?: true
+        if (!isEnabled) {
+            val disabledMsg = record?.disabledMessage?.takeIf { it.isNotBlank() }
+                ?: projectedApp?.disabledMessage?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.toast_shortcut_disabled)
+            Toast.makeText(this, disabledMsg, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val launched = ShortcutHelper.startShortcut(
+            context = this,
+            packageName = parsed.packageName,
+            shortcutId = parsed.shortcutId,
+            userHandle = targetUser,
+            sourceBounds = null,
+            startActivityOptions = createLaunchOptionsBundle()
+        )
+        if (launched) {
+            viewModel.resetSearchFilters()
+            viewModel.logAppLaunch(shortcutKey)
+            viewModel.requestHistoryScrollToBottom()
+        } else {
+            Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun launchContextualShortcut(shortcut: AppShortcut) {
+        clearPendingProfileLaunch()
+        if (!isUserUnlockedSafe()) {
+            Toast.makeText(this, getString(R.string.toast_shortcut_unlock_device), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val targetUser = ShortcutHelper.resolveUserHandleForSerial(this, shortcut.userSerialNumber)
+        if (targetUser == null) {
+            Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (targetUser != android.os.Process.myUserHandle()) {
+            val um = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
+            val isQuiet = try { um?.isQuietModeEnabled(targetUser) == true } catch (_: Throwable) { false }
+            if (isQuiet) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    try { um?.requestQuietModeEnabled(false, targetUser) } catch (_: Throwable) {}
+                }
+                Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
+                return
+            }
+            val isUnlocked = try { um?.isUserUnlocked(targetUser) != false } catch (_: Throwable) { false }
+            if (!isUnlocked) {
+                Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+
+        val launched = ShortcutHelper.startShortcut(
+            context = this,
+            packageName = shortcut.packageName,
+            shortcutId = shortcut.shortcutId,
+            userHandle = targetUser,
+            sourceBounds = null,
+            startActivityOptions = createLaunchOptionsBundle()
+        )
+        if (launched) {
+            viewModel.resetSearchFilters()
+            if (viewModel.getPinnedShortcut(shortcut.shortcutKey) != null) {
+                viewModel.logAppLaunch(shortcut.shortcutKey)
+                viewModel.requestHistoryScrollToBottom()
+            }
+        } else {
+            Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun resolveAppComponentName(app: AppInfo): android.content.ComponentName? {
+        if (app.activityName.isNotBlank()) {
+            return android.content.ComponentName(app.packageName, app.activityName)
+        }
+        val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as? android.content.pm.LauncherApps
+        val activities = try {
+            launcherApps?.getActivityList(app.packageName, app.userHandle).orEmpty()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val preferred = app.parentActivityName?.takeIf { it.isNotBlank() }
+        val resolvedFromOs = if (preferred != null) {
+            activities.firstOrNull { it.componentName.className == preferred }?.componentName
+        } else {
+            null
+        } ?: activities.firstOrNull()?.componentName
+        if (resolvedFromOs != null) return resolvedFromOs
+        return preferred?.let { android.content.ComponentName(app.packageName, it) }
+    }
+
+    private fun openParentApp(app: AppInfo) {
+        val componentName = resolveAppComponentName(app)
+        if (componentName != null) {
+            val baseKey = "${componentName.packageName}/${componentName.className}"
+            val parentKey = if (app.userHandle == android.os.Process.myUserHandle()) {
+                baseKey
+            } else {
+                val serial = ShortcutHelper.resolveUserSerial(this, app.userHandle)
+                val suffix = if (serial >= 0L) serial.toString() else app.userHandle.hashCode().toString()
+                "$baseKey#$suffix"
+            }
+            openApp(parentKey)
+        } else if (app.userHandle == android.os.Process.myUserHandle()) {
+            openApp(app.packageName)
+        } else {
+            Toast.makeText(this, getString(R.string.toast_open_profile_app_failed), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun openApp(componentKey: String) {
+        if (ShortcutKey.isShortcutKey(componentKey)) {
+            openShortcutByKey(componentKey)
+            return
+        }
         clearPendingProfileLaunch()
         viewModel.resetSearchFilters()
         viewModel.logAppLaunch(componentKey)
         viewModel.requestHistoryScrollToBottom()
 
-        val decor = window.decorView
-        val width = decor.width.coerceAtLeast(1)
-        val height = decor.height.coerceAtLeast(1)
-        val optionsBundle = try {
-            android.app.ActivityOptions.makeClipRevealAnimation(decor, width / 2, height / 2, width, height).toBundle()
-        } catch (_: Exception) {
-            null
-        }
+        val optionsBundle = createLaunchOptionsBundle()
 
         val parts = componentKey.substringBefore('#').split("/")
         if (parts.size == 2) {
@@ -1091,9 +1256,11 @@ class MainActivity : ComponentActivity() {
         try {
             val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as? android.content.pm.LauncherApps
             if (launcherApps != null) {
-                val componentName = android.content.ComponentName(app.packageName, app.activityName)
-                launcherApps.startAppDetailsActivity(componentName, app.userHandle, null, null)
-                return
+                val componentName = resolveAppComponentName(app)
+                if (componentName != null) {
+                    launcherApps.startAppDetailsActivity(componentName, app.userHandle, null, null)
+                    return
+                }
             }
         } catch (_: Exception) {}
 
@@ -1396,6 +1563,7 @@ private fun TagsBackupConfirmDialog(
     val assignmentsLabel = stringResource(R.string.dialog_backup_assignments, preview.assignmentCount)
     val customLabelsLabel = stringResource(R.string.dialog_backup_custom_labels, preview.customLabels.size)
     val favoritesLabel = stringResource(R.string.dialog_backup_favorites, preview.favorites.size)
+    val pinnedShortcutsLabel = stringResource(R.string.dialog_backup_pinned_shortcuts, preview.pinnedShortcuts.size)
     val settingsLabel = stringResource(R.string.dialog_backup_settings, preview.settings.size)
     val charMappingsLabel = stringResource(R.string.dialog_backup_char_mappings, preview.customCharMappings.size)
 
@@ -1422,6 +1590,10 @@ private fun TagsBackupConfirmDialog(
                 if (preview.favorites.isNotEmpty()) {
                     if (isNotEmpty()) append("\n")
                     append(favoritesLabel)
+                }
+                if (preview.pinnedShortcuts.isNotEmpty()) {
+                    if (isNotEmpty()) append("\n")
+                    append(pinnedShortcutsLabel)
                 }
                 if (preview.settings.isNotEmpty()) {
                     if (isNotEmpty()) append("\n")
@@ -1564,8 +1736,7 @@ private fun TutorialResetEffect(
 @Composable
 private fun LauncherDialogOverlays(
     viewModel: LauncherViewModel,
-    showActionMenuFor: AppInfo?,
-    menuOffset: Offset,
+    actionMenuState: ActionMenuUiState?,
     showRenameDialogFor: AppInfo?,
     showTagDialogFor: AppInfo?,
     tagToEditForDialog: Tag?,
@@ -1576,12 +1747,14 @@ private fun LauncherDialogOverlays(
     onDismissTagDialog: () -> Unit,
     onDismissTagEdit: () -> Unit,
     onUninstallApp: (AppInfo) -> Unit,
-    onOpenAppInfo: (AppInfo) -> Unit
+    onOpenAppInfo: (AppInfo) -> Unit,
+    onOpenParentApp: (AppInfo) -> Unit,
+    onLaunchShortcut: (AppShortcut) -> Unit
 ) {
     val autoTagsPreview by viewModel.autoTagsPreview.collectAsState()
     val tagsBackupPreview by viewModel.tagsBackupPreview.collectAsState()
 
-    val hasAnyOverlay = showActionMenuFor != null ||
+    val hasAnyOverlay = actionMenuState != null ||
         showRenameDialogFor != null ||
         showTagDialogFor != null ||
         tagToEditForDialog != null ||
@@ -1592,8 +1765,7 @@ private fun LauncherDialogOverlays(
 
     ActiveLauncherDialogOverlays(
         viewModel = viewModel,
-        showActionMenuFor = showActionMenuFor,
-        menuOffset = menuOffset,
+        actionMenuState = actionMenuState,
         showRenameDialogFor = showRenameDialogFor,
         showTagDialogFor = showTagDialogFor,
         tagToEditForDialog = tagToEditForDialog,
@@ -1606,15 +1778,16 @@ private fun LauncherDialogOverlays(
         onDismissTagDialog = onDismissTagDialog,
         onDismissTagEdit = onDismissTagEdit,
         onUninstallApp = onUninstallApp,
-        onOpenAppInfo = onOpenAppInfo
+        onOpenAppInfo = onOpenAppInfo,
+        onOpenParentApp = onOpenParentApp,
+        onLaunchShortcut = onLaunchShortcut
     )
 }
 
 @Composable
 private fun ActiveLauncherDialogOverlays(
     viewModel: LauncherViewModel,
-    showActionMenuFor: AppInfo?,
-    menuOffset: Offset,
+    actionMenuState: ActionMenuUiState?,
     showRenameDialogFor: AppInfo?,
     showTagDialogFor: AppInfo?,
     tagToEditForDialog: Tag?,
@@ -1627,24 +1800,36 @@ private fun ActiveLauncherDialogOverlays(
     onDismissTagDialog: () -> Unit,
     onDismissTagEdit: () -> Unit,
     onUninstallApp: (AppInfo) -> Unit,
-    onOpenAppInfo: (AppInfo) -> Unit
+    onOpenAppInfo: (AppInfo) -> Unit,
+    onOpenParentApp: (AppInfo) -> Unit,
+    onLaunchShortcut: (AppShortcut) -> Unit
 ) {
     val accentColor by viewModel.accentColor.collectAsState()
     val buttonTextColor by viewModel.buttonTextColor.collectAsState()
+    val handSide by viewModel.handSide.collectAsState()
+    val pinnedShortcutKeys by viewModel.pinnedShortcutKeys.collectAsState()
     val popupTheme = dev.msbs.cyclauncher.ui.theme.LocalPopupTheme.current
 
-    showActionMenuFor?.let { app ->
+    actionMenuState?.let { menuState ->
+        val app = menuState.app
         val componentKey = app.componentKey
         AppActionMenu(
             app = app,
             isFavorite = viewModel.isFavorite(componentKey),
-            offset = menuOffset,
+            offset = menuState.offset,
             onDismiss = onDismissActionMenu,
             onToggleFavorite = { viewModel.toggleFavorite(componentKey) },
             onUninstall = { onUninstallApp(app) },
             onInfo = { onOpenAppInfo(app) },
             onRename = { onRequestRename(app) },
             onTagsClick = { onRequestTags(app) },
+            contextualShortcuts = menuState.contextualShortcuts,
+            pinnedShortcutKeys = pinnedShortcutKeys,
+            onShortcutClick = onLaunchShortcut,
+            onTogglePinShortcut = { shortcut -> viewModel.togglePinShortcut(shortcut) },
+            onOpenParentApp = { onOpenParentApp(app) },
+            onUnpinShortcut = { viewModel.unpinShortcut(componentKey) },
+            handSide = handSide,
             accentColor = accentColor,
             popupTheme = popupTheme
         )
@@ -1672,7 +1857,7 @@ private fun ActiveLauncherDialogOverlays(
             app = app,
             allTags = allTags,
             assignedTagIds = appTagsMap[key]
-                ?: (if (app.profileType == dev.msbs.cyclauncher.model.ProfileType.PERSONAL) appTagsMap[app.packageName] else null)
+                ?: (if (app.profileType == dev.msbs.cyclauncher.model.ProfileType.PERSONAL && !app.isPinnedShortcut) appTagsMap[app.packageName] else null)
                 ?: emptyList(),
             onToggleTag = { tagId -> viewModel.toggleTagForApp(key, tagId) },
             onCreateTag = { name, color, emoji -> viewModel.createTag(Tag(name = name, color = color, emoji = emoji)) },
