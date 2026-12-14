@@ -78,3 +78,36 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.freedroidwarn)
 }
+
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    failOnNoDiscoveredTests.set(false)
+    outputs.upToDateWhen { false }
+    doLast {
+        val testTask = this as org.gradle.api.tasks.testing.Test
+        val hasContractTests = testTask.testClassesDirs.files.any { dir ->
+            dir.resolve("dev/msbs/cyclauncher/ShortcutContractsTestKt.class").isFile
+        }
+        if (hasContractTests) {
+            val javaExecutable = testTask.javaLauncher.get().executablePath.asFile.absolutePath
+            val process = ProcessBuilder(
+                javaExecutable,
+                "-ea",
+                "-cp",
+                testTask.classpath.asPath,
+                "dev.msbs.cyclauncher.ShortcutContractsTestKt"
+            )
+                .redirectErrorStream(true)
+                .start()
+            val output = process.inputStream.bufferedReader().use { it.readText() }
+            if (output.isNotEmpty()) {
+                print(output)
+            }
+            val exitCode = process.waitFor()
+            if (exitCode != 0) {
+                throw org.gradle.api.GradleException(
+                    "ShortcutContractsTestKt failed with exit code $exitCode"
+                )
+            }
+        }
+    }
+}

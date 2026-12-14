@@ -15,6 +15,7 @@ import dev.msbs.cyclauncher.utils.isUserUnlockedSafe
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -1404,6 +1405,12 @@ class AppActionsManager private constructor(context: Context) {
             }
         }
 
+        val hasKnownPrivateSpace = try {
+            cachePrefs.getBoolean("has_known_private_space", false)
+        } catch (_: Exception) {
+            false
+        }
+
         synchronized(stateLock) {
             val mergedPinnedShortcuts = _pinnedShortcuts.value.toMutableMap()
             if (preview.pinnedShortcuts.isNotEmpty()) {
@@ -1415,12 +1422,33 @@ class AppActionsManager private constructor(context: Context) {
                         true
                     } else {
                         val pkgSet = installedPackagesBySerial[record.userSerialNumber]
-                        if (pkgSet != null && record.packageName in pkgSet) {
+                        val matchesProfileSerial =
+                            (record.profileType == ProfileType.PERSONAL) == (record.userSerialNumber == myUserSerial)
+                        if (pkgSet != null && matchesProfileSerial && record.packageName in pkgSet) {
                             true
-                        } else if (record.profileType == ProfileType.PERSONAL && record.userSerialNumber == myUserSerial) {
-                            ShortcutHelper.isPackageInstalledForUser(context, record.packageName, myUser)
                         } else {
-                            false
+                            when (record.profileType) {
+                                ProfileType.PERSONAL -> {
+                                    record.userSerialNumber == myUserSerial &&
+                                        ShortcutHelper.isPackageInstalledForUser(context, record.packageName, myUser)
+                                }
+                                ProfileType.WORK, ProfileType.PRIVATE -> {
+                                    val targetUser = ShortcutHelper.resolveUserHandleForSerial(context, record.userSerialNumber)
+                                    when {
+                                        targetUser != null && targetUser != myUser -> {
+                                            ShortcutHelper.isPackageInstalledForUser(context, record.packageName, targetUser)
+                                        }
+                                        targetUser == null &&
+                                            record.profileType == ProfileType.PRIVATE &&
+                                            Build.VERSION.SDK_INT >= 35 &&
+                                            hasKnownPrivateSpace -> {
+                                            // Android 15 hidden Private Space when locked: retain until next unlock reconciliation
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                }
+                            }
                         }
                     }
                     if (isInstalledOnTargetProfile) {

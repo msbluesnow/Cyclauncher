@@ -2131,6 +2131,53 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+        var observedPinnedShortcutKeys = actionsManager.pinnedShortcuts.value.keys
+        viewModelScope.launch(Dispatchers.IO) {
+            actionsManager.pinnedShortcuts.collect { pinnedMap ->
+                val currentKeys = pinnedMap.keys
+                val addedKeys = currentKeys - observedPinnedShortcutKeys
+                observedPinnedShortcutKeys = currentKeys
+                if (addedKeys.isEmpty()) return@collect
+                if (!safeContext.isUserUnlockedSafe() || isUnlockIconPackLoading) return@collect
+
+                val pendingIconPackJob = iconPackLoadJob
+                if (pendingIconPackJob != null && pendingIconPackJob.isActive) {
+                    try { pendingIconPackJob.join() } catch (_: Throwable) {}
+                }
+                if (!isActive || !safeContext.isUserUnlockedSafe() || isUnlockIconPackLoading) return@collect
+
+                val existingColors = appColorManager.appColors.value
+                val newlyAddedMap = pinnedMap.filterKeys { key ->
+                    key in addedKeys && !existingColors.containsKey(key)
+                }
+                if (newlyAddedMap.isEmpty()) return@collect
+
+                if (newlyAddedMap.values.any {
+                        it.profileType == ProfileType.WORK && it.userSerialNumber !in activeUnlockedProfileSerials
+                    }
+                ) {
+                    refreshSecondaryProfileLockCache()
+                }
+                val toIndex = projectVisiblePinnedShortcuts(
+                    installedApps = _apps.value,
+                    pinnedMap = newlyAddedMap,
+                    isPrivateLocked = _isPrivateSpaceLocked.value,
+                    privateUser = _privateSpaceUser.value,
+                    customLabels = actionsManager.customLabels.value,
+                    customMappings = actionsManager.customCharMappings.value,
+                    unlockedOnly = true
+                )
+                if (toIndex.isNotEmpty()) {
+                    appColorManager.indexApps(
+                        scope = viewModelScope,
+                        apps = toIndex,
+                        iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
+                        pruneMissing = false
+                    )
+                }
+            }
+        }
+
         loadInstalledApps()
         refreshDynamicWallpaperColor(getApplication(), allowRetry = true)
         _searchListAlignment.value = if (_handSide.value == HandSide.LEFT) TextAlign.Start else TextAlign.End

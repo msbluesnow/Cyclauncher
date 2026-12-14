@@ -998,6 +998,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Checks if [targetUser] is a secondary profile currently in quiet mode or locked.
+     * If so, requests quiet-mode disable (API 28+ when quiet), shows
+     * [R.string.toast_shortcut_profile_paused], and returns `true` so callers can abort early.
+     */
+    private fun promptIfSecondaryProfileUnavailable(targetUser: android.os.UserHandle): Boolean {
+        if (targetUser == android.os.Process.myUserHandle()) return false
+        val um = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
+        val isQuiet = try { um?.isQuietModeEnabled(targetUser) == true } catch (_: Throwable) { false }
+        if (isQuiet) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try { um?.requestQuietModeEnabled(false, targetUser) } catch (_: Throwable) {}
+            }
+            Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
+            return true
+        }
+        val isUnlocked = try { um?.isUserUnlocked(targetUser) != false } catch (_: Throwable) { false }
+        if (!isUnlocked) {
+            Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
+            return true
+        }
+        return false
+    }
+
     private fun openShortcutByKey(shortcutKey: String) {
         clearPendingProfileLaunch()
         if (!isUserUnlockedSafe()) {
@@ -1014,22 +1038,7 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
             return
         }
-        if (targetUser != android.os.Process.myUserHandle()) {
-            val um = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
-            val isQuiet = try { um?.isQuietModeEnabled(targetUser) == true } catch (_: Throwable) { false }
-            if (isQuiet) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    try { um?.requestQuietModeEnabled(false, targetUser) } catch (_: Throwable) {}
-                }
-                Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
-                return
-            }
-            val isUnlocked = try { um?.isUserUnlocked(targetUser) != false } catch (_: Throwable) { false }
-            if (!isUnlocked) {
-                Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
-                return
-            }
-        }
+        if (promptIfSecondaryProfileUnavailable(targetUser)) return
 
         val record = viewModel.getPinnedShortcut(shortcutKey)
         val projectedApp = viewModel.apps.value.find { it.componentKey == shortcutKey }
@@ -1070,22 +1079,7 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
             return
         }
-        if (targetUser != android.os.Process.myUserHandle()) {
-            val um = getSystemService(Context.USER_SERVICE) as? android.os.UserManager
-            val isQuiet = try { um?.isQuietModeEnabled(targetUser) == true } catch (_: Throwable) { false }
-            if (isQuiet) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    try { um?.requestQuietModeEnabled(false, targetUser) } catch (_: Throwable) {}
-                }
-                Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
-                return
-            }
-            val isUnlocked = try { um?.isUserUnlocked(targetUser) != false } catch (_: Throwable) { false }
-            if (!isUnlocked) {
-                Toast.makeText(this, getString(R.string.toast_shortcut_profile_paused), Toast.LENGTH_SHORT).show()
-                return
-            }
-        }
+        if (promptIfSecondaryProfileUnavailable(targetUser)) return
 
         val launched = ShortcutHelper.startShortcut(
             context = this,
@@ -1127,6 +1121,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openParentApp(app: AppInfo) {
+        if (promptIfSecondaryProfileUnavailable(app.userHandle)) return
         val componentName = resolveAppComponentName(app)
         if (componentName != null) {
             val baseKey = "${componentName.packageName}/${componentName.className}"
@@ -1253,6 +1248,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openAppInfo(app: AppInfo) {
+        if (promptIfSecondaryProfileUnavailable(app.userHandle)) return
         try {
             val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as? android.content.pm.LauncherApps
             if (launcherApps != null) {
@@ -1264,13 +1260,17 @@ class MainActivity : ComponentActivity() {
             }
         } catch (_: Exception) {}
 
-        try {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", app.packageName, null)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (app.userHandle == android.os.Process.myUserHandle()) {
+            try {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", app.packageName, null)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(intent)
+            } catch (e: Exception) {
+                Toast.makeText(this, getString(R.string.toast_open_app_info_failed), Toast.LENGTH_SHORT).show()
             }
-            startActivity(intent)
-        } catch (e: Exception) {
+        } else {
             Toast.makeText(this, getString(R.string.toast_open_app_info_failed), Toast.LENGTH_SHORT).show()
         }
     }
