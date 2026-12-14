@@ -58,6 +58,8 @@ import dev.msbs.cyclauncher.data.AppActionsManager
 import dev.msbs.cyclauncher.icons.IconShapeHelper
 import dev.msbs.cyclauncher.model.PinnedShortcutJsonCodec
 import dev.msbs.cyclauncher.model.PinnedShortcutRecord
+import dev.msbs.cyclauncher.model.ProfileType
+import dev.msbs.cyclauncher.model.canPersistShortcutPin
 import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.ui.components.AppOutlinedTextField
 import dev.msbs.cyclauncher.ui.theme.AccentColor
@@ -206,7 +208,30 @@ class PinShortcutActivity : ComponentActivity() {
                 )
             }
 
-            if (!isPinnedInOs) {
+            val canPersist = if (isPinnedInOs) {
+                true
+            } else if (info.profileType == ProfileType.PRIVATE &&
+                ShortcutHelper.isProfileAvailableForShortcuts(appCtx, info.userHandle) &&
+                ShortcutHelper.hasShortcutHostPermissionSafe(appCtx)
+            ) {
+                val live = ShortcutHelper.queryShortcutMetadata(
+                    context = appCtx,
+                    packageName = info.packageName,
+                    shortcutId = info.shortcutId,
+                    userHandle = info.userHandle
+                )
+                canPersistShortcutPin(
+                    osPinSucceeded = false,
+                    osPinRestrictedByPolicy = true,
+                    profileType = info.profileType,
+                    hasLiveVerifiedShortcut = live != null,
+                    isLiveShortcutEnabled = live?.isEnabled == true
+                )
+            } else {
+                false
+            }
+
+            if (!canPersist) {
                 return@withContext Pair(R.string.toast_shortcut_pin_failed, null)
             }
 

@@ -4,6 +4,7 @@ import dev.msbs.cyclauncher.data.AutoTagsPreview
 import dev.msbs.cyclauncher.data.TagsBackupPreview
 import dev.msbs.cyclauncher.model.AppInfo
 import dev.msbs.cyclauncher.model.AppShortcut
+import dev.msbs.cyclauncher.model.ProfileType
 import dev.msbs.cyclauncher.model.ShortcutKey
 import dev.msbs.cyclauncher.model.Tag
 import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
@@ -1033,15 +1034,21 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
             return
         }
-        val targetUser = ShortcutHelper.resolveUserHandleForSerial(this, parsed.userSerialNumber)
+        val record = viewModel.getPinnedShortcut(shortcutKey)
+        val projectedApp = viewModel.apps.value.find { it.componentKey == shortcutKey }
+        val profileType = record?.profileType ?: projectedApp?.profileType
+        val targetUser = if (profileType == ProfileType.PRIVATE && viewModel.isPrivateSpaceLocked.value) {
+            null
+        } else {
+            projectedApp?.userHandle
+                ?: viewModel.resolveUserHandleForShortcut(parsed.userSerialNumber, profileType)
+        }
         if (targetUser == null) {
             Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
             return
         }
         if (promptIfSecondaryProfileUnavailable(targetUser)) return
 
-        val record = viewModel.getPinnedShortcut(shortcutKey)
-        val projectedApp = viewModel.apps.value.find { it.componentKey == shortcutKey }
         val isEnabled = record?.isEnabled ?: projectedApp?.isEnabled ?: true
         if (!isEnabled) {
             val disabledMsg = record?.disabledMessage?.takeIf { it.isNotBlank() }
@@ -1074,7 +1081,11 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, getString(R.string.toast_shortcut_unlock_device), Toast.LENGTH_SHORT).show()
             return
         }
-        val targetUser = ShortcutHelper.resolveUserHandleForSerial(this, shortcut.userSerialNumber)
+        val targetUser = if (shortcut.profileType == ProfileType.PRIVATE && viewModel.isPrivateSpaceLocked.value) {
+            null
+        } else {
+            viewModel.resolveUserHandleForShortcut(shortcut.userSerialNumber, shortcut.profileType)
+        }
         if (targetUser == null) {
             Toast.makeText(this, getString(R.string.toast_shortcut_unavailable), Toast.LENGTH_SHORT).show()
             return

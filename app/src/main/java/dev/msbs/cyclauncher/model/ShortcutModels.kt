@@ -271,6 +271,40 @@ fun computeTargetOsPinnedIds(
 }
 
 /**
+ * Pure policy decision determining whether Cyclauncher may persist a pinned shortcut record.
+ *
+ * On Android 15+ (API 35+), AOSP `LauncherAppsService.pinShortcuts` checks
+ * `!mShortcutServiceInternal.areShortcutsSupportedOnHomeScreen(targetUserId)` (which is `true`
+ * for Private Space profiles where `UserProperties.areItemsRestrictedOnHomeScreen()` is set)
+ * and escalates from `ensureShortcutPermission` to `ensureStrictAccessShortcutsPermission`,
+ * requiring the signature|privileged `ACCESS_SHORTCUTS` permission that third-party launchers
+ * cannot hold even with `ROLE_HOME` and `ACCESS_HIDDEN_PROFILES`.
+ *
+ * Meanwhile `LauncherApps.getShortcuts`, `getShortcutIconDrawable`, and `startShortcut` still
+ * succeed via `ensureShortcutPermission` for live manifest/dynamic shortcuts in an unlocked
+ * Private Space. Accordingly, launcher-managed pinning without OS `FLAG_MATCH_PINNED` backing
+ * is permitted strictly when:
+ * 1. OS `pinShortcuts` was rejected specifically by OS policy (profile unlocked + host permission held),
+ * 2. The target profile is [ProfileType.PRIVATE], and
+ * 3. A live `LauncherApps.getShortcuts` query confirms the shortcut exists and is enabled.
+ *
+ * For [ProfileType.PERSONAL] and [ProfileType.WORK], OS pinning remains mandatory.
+ */
+fun canPersistShortcutPin(
+    osPinSucceeded: Boolean,
+    osPinRestrictedByPolicy: Boolean,
+    profileType: ProfileType,
+    hasLiveVerifiedShortcut: Boolean,
+    isLiveShortcutEnabled: Boolean
+): Boolean {
+    if (osPinSucceeded) return true
+    return osPinRestrictedByPolicy &&
+        profileType == ProfileType.PRIVATE &&
+        hasLiveVerifiedShortcut &&
+        isLiveShortcutEnabled
+}
+
+/**
  * Dependency-free pure-Kotlin JSON array encoder and decoder for [PinnedShortcutRecord] collections.
  * Safe for both Android runtime persistence (`"pinned_shortcuts"`) and pure-JVM unit tests.
  */

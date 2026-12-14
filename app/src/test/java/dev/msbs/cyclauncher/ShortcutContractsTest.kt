@@ -4,6 +4,7 @@ import dev.msbs.cyclauncher.model.PinnedShortcutJsonCodec
 import dev.msbs.cyclauncher.model.PinnedShortcutRecord
 import dev.msbs.cyclauncher.model.ProfileType
 import dev.msbs.cyclauncher.model.ShortcutKey
+import dev.msbs.cyclauncher.model.canPersistShortcutPin
 import dev.msbs.cyclauncher.model.computeTargetOsPinnedIds
 
 /**
@@ -12,7 +13,8 @@ import dev.msbs.cyclauncher.model.computeTargetOsPinnedIds
  * Covers:
  * 1. [ShortcutKey] encoding/parsing bijection, canonical Base64url/UTF-8 strictness, and security bounds.
  * 2. [computeTargetOsPinnedIds] authoritative per-launcher pin set math and overwrite-trap prevention.
- * 3. [PinnedShortcutJsonCodec] round-trip serialization, control/escape handling, canonical key recomputation, and bounds.
+ * 3. [canPersistShortcutPin] Android 15+ Private Space launcher-managed pin policy and non-private strictness.
+ * 4. [PinnedShortcutJsonCodec] round-trip serialization, control/escape handling, canonical key recomputation, and bounds.
  */
 object ShortcutContractsTest {
     private var assertionCount = 0
@@ -56,6 +58,7 @@ object ShortcutContractsTest {
         testShortcutKeyRoundTrips()
         testShortcutKeyRejections()
         testComputeTargetOsPinnedIds()
+        testCanPersistShortcutPinPolicy()
         testPinnedShortcutJsonCodecRoundTripAndEscaping()
         testPinnedShortcutJsonCodecRecomputationAndBounds()
         return assertionCount
@@ -231,6 +234,97 @@ object ShortcutContractsTest {
             removedId = "compose"
         )
         checkEquals(emptyList<String>(), afterRemoveLast, "unpinning last shortcut returns emptyList")
+    }
+
+    private fun testCanPersistShortcutPinPolicy() {
+        // 1. OS pin success always permits persistence across every profile type
+        for (profile in ProfileType.values()) {
+            checkEquals(
+                true,
+                canPersistShortcutPin(
+                    osPinSucceeded = true,
+                    osPinRestrictedByPolicy = false,
+                    profileType = profile,
+                    hasLiveVerifiedShortcut = false,
+                    isLiveShortcutEnabled = false
+                ),
+                "osPinSucceeded permits persistence for $profile"
+            )
+        }
+
+        // 2. Android 15+ Private Space policy restriction permits persistence ONLY when live & enabled
+        checkEquals(
+            true,
+            canPersistShortcutPin(
+                osPinSucceeded = false,
+                osPinRestrictedByPolicy = true,
+                profileType = ProfileType.PRIVATE,
+                hasLiveVerifiedShortcut = true,
+                isLiveShortcutEnabled = true
+            ),
+            "PRIVATE policy-restricted pin allowed when live and enabled"
+        )
+
+        // 3. Private Space MUST reject when live verification fails, shortcut is disabled, or error is not policy restriction
+        checkEquals(
+            false,
+            canPersistShortcutPin(
+                osPinSucceeded = false,
+                osPinRestrictedByPolicy = true,
+                profileType = ProfileType.PRIVATE,
+                hasLiveVerifiedShortcut = false,
+                isLiveShortcutEnabled = true
+            ),
+            "PRIVATE policy-restricted pin rejected without live shortcut verification"
+        )
+        checkEquals(
+            false,
+            canPersistShortcutPin(
+                osPinSucceeded = false,
+                osPinRestrictedByPolicy = true,
+                profileType = ProfileType.PRIVATE,
+                hasLiveVerifiedShortcut = true,
+                isLiveShortcutEnabled = false
+            ),
+            "PRIVATE policy-restricted pin rejected when live shortcut is disabled"
+        )
+        checkEquals(
+            false,
+            canPersistShortcutPin(
+                osPinSucceeded = false,
+                osPinRestrictedByPolicy = false,
+                profileType = ProfileType.PRIVATE,
+                hasLiveVerifiedShortcut = true,
+                isLiveShortcutEnabled = true
+            ),
+            "PRIVATE pin rejected when failure is not OS policy restriction"
+        )
+
+        // 4. PERSONAL and WORK MUST NEVER bypass OS pin failure even if policy flag were set
+        for (nonPrivate in listOf(ProfileType.PERSONAL, ProfileType.WORK)) {
+            checkEquals(
+                false,
+                canPersistShortcutPin(
+                    osPinSucceeded = false,
+                    osPinRestrictedByPolicy = true,
+                    profileType = nonPrivate,
+                    hasLiveVerifiedShortcut = true,
+                    isLiveShortcutEnabled = true
+                ),
+                "$nonPrivate pin rejected when OS pin fails"
+            )
+            checkEquals(
+                false,
+                canPersistShortcutPin(
+                    osPinSucceeded = false,
+                    osPinRestrictedByPolicy = false,
+                    profileType = nonPrivate,
+                    hasLiveVerifiedShortcut = true,
+                    isLiveShortcutEnabled = true
+                ),
+                "$nonPrivate pin rejected on generic OS pin failure"
+            )
+        }
     }
 
     private fun testPinnedShortcutJsonCodecRoundTripAndEscaping() {

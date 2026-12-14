@@ -48,6 +48,61 @@ object ShortcutHelper {
     var iconPrewarmKeyFactory: ((String) -> Any)? = null
 
     private val contextualCache = ConcurrentHashMap<String, List<AppShortcut>>()
+    private val osPinRestrictedProfileSerials = ConcurrentHashMap.newKeySet<Long>()
+
+    /**
+     * Outcome of synchronizing Cyclauncher's pinned shortcut set with Android's `LauncherApps.pinShortcuts`.
+     */
+    enum class SyncOsPinResult {
+        /** `LauncherApps.pinShortcuts` succeeded and the OS pinned set is updated. */
+        SUCCESS,
+        /**
+         * Android 15+ OS policy rejected `LauncherApps.pinShortcuts` for an unlocked Private Space
+         * profile (e.g. `ensureStrictAccessShortcutsPermission` when `!areShortcutsSupportedOnHomeScreen`)
+         * while Cyclauncher still holds shortcut host permission and can query/launch live shortcuts.
+         */
+        OS_POLICY_RESTRICTED,
+        /** Pin synchronization failed due to missing permission, locked profile, API level, or IPC error. */
+        FAILED
+    }
+
+    /**
+     * Returns whether OS-level `LauncherApps.pinShortcuts` was previously rejected by Android 15+
+     * home-screen restriction policy for this Private Space [userSerialNumber] in the current process.
+     */
+    fun isOsPinRestrictedForProfile(userSerialNumber: Long, profileType: ProfileType): Boolean {
+        return profileType == ProfileType.PRIVATE &&
+            userSerialNumber >= 0L &&
+            userSerialNumber in osPinRestrictedProfileSerials
+    }
+
+    /**
+     * Clears any cached OS pin restriction state for a removed profile serial.
+     */
+    fun clearOsPinRestrictionForProfile(userSerialNumber: Long) {
+        if (userSerialNumber >= 0L) {
+            osPinRestrictedProfileSerials.remove(userSerialNumber)
+        }
+    }
+
+    /**
+     * Prefers the normal Credential-Protected [Context.getApplicationContext] over a Device-Protected
+     * storage context (`createDeviceProtectedStorageContext()`) for `LauncherApps` / `UserManager` IPC
+     * once the primary user is unlocked.
+     */
+    internal fun systemServiceContext(context: Context): Context {
+        if (!context.isDeviceProtectedStorage) return context
+        val appCtx = try {
+            context.applicationContext
+        } catch (_: Throwable) {
+            null
+        }
+        return if (appCtx != null && !appCtx.isDeviceProtectedStorage && appCtx.isUserUnlockedSafe()) {
+            appCtx
+        } else {
+            context
+        }
+    }
 
     /**
      * API-24-safe snapshot of live OS shortcut metadata retrieved from `LauncherApps.getShortcuts`.
@@ -112,7 +167,8 @@ object ShortcutHelper {
      * serial resolution fails.
      */
     fun resolveUserSerial(context: Context, userHandle: UserHandle): Long {
-        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+        val svcCtx = systemServiceContext(context)
+        val um = svcCtx.getSystemService(Context.USER_SERVICE) as? UserManager
         val serial = try {
             um?.getSerialNumberForUser(userHandle) ?: -1L
         } catch (_: Throwable) {
@@ -124,17 +180,48 @@ object ShortcutHelper {
 
     /**
      * Resolves a [UserHandle] for the given non-negative [userSerialNumber].
+     *
+     * Queries [UserManager.getUserForSerialNumber] first and falls back to active profiles exposed
+     * by `LauncherApps.getProfiles` (API 26+) and [UserManager.getUserProfiles] so unlocked hidden
+     * profiles (such as Android 15 Private Space) still resolve reliably across OEM builds.
      */
     fun resolveUserHandleForSerial(context: Context, userSerialNumber: Long): UserHandle? {
         if (userSerialNumber < 0L) return null
+        val svcCtx = systemServiceContext(context)
         val myUser = Process.myUserHandle()
-        if (resolveUserSerial(context, myUser) == userSerialNumber) return myUser
-        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return null
-        return try {
+        if (resolveUserSerial(svcCtx, myUser) == userSerialNumber) return myUser
+        val um = svcCtx.getSystemService(Context.USER_SERVICE) as? UserManager ?: return null
+        val direct = try {
             um.getUserForSerialNumber(userSerialNumber)
         } catch (_: Throwable) {
             null
         }
+        if (direct != null) return direct
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val launcherProfiles = try {
+                PinShortcutApi26Helper.getProfiles(svcCtx)
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            for (profile in launcherProfiles) {
+                if (resolveUserSerial(svcCtx, profile) == userSerialNumber) {
+                    return profile
+                }
+            }
+        }
+
+        val userProfiles = try {
+            um.userProfiles
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        for (profile in userProfiles) {
+            if (resolveUserSerial(svcCtx, profile) == userSerialNumber) {
+                return profile
+            }
+        }
+        return null
     }
 
     /**
@@ -143,9 +230,10 @@ object ShortcutHelper {
      */
     fun isProfileAvailableForShortcuts(context: Context, userHandle: UserHandle): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
-        if (!context.isUserUnlockedSafe()) return false
+        val svcCtx = systemServiceContext(context)
+        if (!svcCtx.isUserUnlockedSafe()) return false
         if (userHandle != Process.myUserHandle()) {
-            val um = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
+            val um = svcCtx.getSystemService(Context.USER_SERVICE) as? UserManager ?: return false
             val isQuiet = try {
                 um.isQuietModeEnabled(userHandle)
             } catch (_: Throwable) {
@@ -168,8 +256,9 @@ object ShortcutHelper {
      */
     fun hasShortcutHostPermissionSafe(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
+        val svcCtx = systemServiceContext(context)
         return try {
-            ShortcutApi25Helper.hasShortcutHostPermission(context)
+            ShortcutApi25Helper.hasShortcutHostPermission(svcCtx)
         } catch (_: Throwable) {
             false
         }
@@ -210,9 +299,10 @@ object ShortcutHelper {
         useCache: Boolean = true
     ): List<AppShortcut> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return emptyList()
-        if (!isProfileAvailableForShortcuts(context, userHandle)) return emptyList()
-        if (!hasShortcutHostPermissionSafe(context)) return emptyList()
-        val userSerial = resolveUserSerial(context, userHandle)
+        val svcCtx = systemServiceContext(context)
+        if (!isProfileAvailableForShortcuts(svcCtx, userHandle)) return emptyList()
+        if (!hasShortcutHostPermissionSafe(svcCtx)) return emptyList()
+        val userSerial = resolveUserSerial(svcCtx, userHandle)
         if (userSerial < 0L) return emptyList()
 
         val cacheKey = contextualCacheKey(userSerial, packageName, activityName)
@@ -222,7 +312,7 @@ object ShortcutHelper {
 
         val result = try {
             ShortcutApi25Helper.queryContextualShortcuts(
-                context = context,
+                context = svcCtx,
                 packageName = packageName,
                 activityName = activityName,
                 userHandle = userHandle,
@@ -271,10 +361,11 @@ object ShortcutHelper {
         userHandle: UserHandle
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
-        if (!isProfileAvailableForShortcuts(context, userHandle)) return false
-        if (!hasShortcutHostPermissionSafe(context)) return false
+        val svcCtx = systemServiceContext(context)
+        if (!isProfileAvailableForShortcuts(svcCtx, userHandle)) return false
+        if (!hasShortcutHostPermissionSafe(svcCtx)) return false
         return try {
-            ShortcutApi25Helper.isShortcutPinned(context, packageName, shortcutId, userHandle)
+            ShortcutApi25Helper.isShortcutPinned(svcCtx, packageName, shortcutId, userHandle)
         } catch (_: Throwable) {
             false
         }
@@ -290,10 +381,11 @@ object ShortcutHelper {
         userHandle: UserHandle
     ): LiveShortcutSnapshot? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return null
-        if (!isProfileAvailableForShortcuts(context, userHandle)) return null
-        if (!hasShortcutHostPermissionSafe(context)) return null
+        val svcCtx = systemServiceContext(context)
+        if (!isProfileAvailableForShortcuts(svcCtx, userHandle)) return null
+        if (!hasShortcutHostPermissionSafe(svcCtx)) return null
         return try {
-            ShortcutApi25Helper.queryShortcutMetadata(context, packageName, shortcutId, userHandle)
+            ShortcutApi25Helper.queryShortcutMetadata(svcCtx, packageName, shortcutId, userHandle)
         } catch (_: Throwable) {
             null
         }
@@ -310,10 +402,11 @@ object ShortcutHelper {
         userHandle: UserHandle
     ): Map<String, LiveShortcutSnapshot>? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return null
-        if (!isProfileAvailableForShortcuts(context, userHandle)) return null
-        if (!hasShortcutHostPermissionSafe(context)) return null
+        val svcCtx = systemServiceContext(context)
+        if (!isProfileAvailableForShortcuts(svcCtx, userHandle)) return null
+        if (!hasShortcutHostPermissionSafe(svcCtx)) return null
         return try {
-            ShortcutApi25Helper.queryPackageShortcutsSnapshot(context, packageName, userHandle)
+            ShortcutApi25Helper.queryPackageShortcutsSnapshot(svcCtx, packageName, userHandle)
         } catch (_: Throwable) {
             null
         }
@@ -332,19 +425,65 @@ object ShortcutHelper {
         addedId: String? = null,
         removedId: String? = null
     ): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
-        if (!isProfileAvailableForShortcuts(context, userHandle)) return false
-        if (!hasShortcutHostPermissionSafe(context)) return false
+        return syncOsPinnedShortcutsForPackageWithResult(
+            context = context,
+            packageName = packageName,
+            userHandle = userHandle,
+            persistedDesiredIds = persistedDesiredIds,
+            addedId = addedId,
+            removedId = removedId
+        ) == SyncOsPinResult.SUCCESS
+    }
+
+    /**
+     * Synchronizes Cyclauncher's OS pinned shortcut ID list for `(packageName, userHandle)` and
+     * distinguishes Android 15+ Private Space OS policy rejection ([SyncOsPinResult.OS_POLICY_RESTRICTED])
+     * from genuine permission, profile-lock, or IPC failures ([SyncOsPinResult.FAILED]).
+     */
+    fun syncOsPinnedShortcutsForPackageWithResult(
+        context: Context,
+        packageName: String,
+        userHandle: UserHandle,
+        persistedDesiredIds: Collection<String>,
+        addedId: String? = null,
+        removedId: String? = null
+    ): SyncOsPinResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return SyncOsPinResult.FAILED
+        val svcCtx = systemServiceContext(context)
+        if (!isProfileAvailableForShortcuts(svcCtx, userHandle)) return SyncOsPinResult.FAILED
+        if (!hasShortcutHostPermissionSafe(svcCtx)) return SyncOsPinResult.FAILED
+
+        val profileType = ProfileType.fromUserHandle(svcCtx, userHandle)
+        val userSerial = resolveUserSerial(svcCtx, userHandle)
+        if (isOsPinRestrictedForProfile(userSerial, profileType)) {
+            return SyncOsPinResult.OS_POLICY_RESTRICTED
+        }
+
         val targetIds = computeTargetOsPinnedIds(
             persistedDesiredIdsForPkgAndUser = persistedDesiredIds,
             addedId = addedId,
             removedId = removedId
         )
         return try {
-            ShortcutApi25Helper.pinShortcuts(context, packageName, targetIds, userHandle)
-            true
-        } catch (_: Throwable) {
-            false
+            ShortcutApi25Helper.pinShortcuts(svcCtx, packageName, targetIds, userHandle)
+            SyncOsPinResult.SUCCESS
+        } catch (e: Throwable) {
+            val isPolicyException = e is SecurityException ||
+                e is IllegalStateException ||
+                e is IllegalArgumentException ||
+                e is UnsupportedOperationException
+            if (isPolicyException &&
+                profileType == ProfileType.PRIVATE &&
+                isProfileAvailableForShortcuts(svcCtx, userHandle) &&
+                hasShortcutHostPermissionSafe(svcCtx)
+            ) {
+                if (userSerial >= 0L) {
+                    osPinRestrictedProfileSerials.add(userSerial)
+                }
+                SyncOsPinResult.OS_POLICY_RESTRICTED
+            } else {
+                SyncOsPinResult.FAILED
+            }
         }
     }
 
@@ -360,10 +499,11 @@ object ShortcutHelper {
         startActivityOptions: Bundle? = null
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
-        if (!isProfileAvailableForShortcuts(context, userHandle)) return false
+        val svcCtx = systemServiceContext(context)
+        if (!isProfileAvailableForShortcuts(svcCtx, userHandle)) return false
         return try {
             ShortcutApi25Helper.startShortcut(
-                context = context,
+                context = svcCtx,
                 packageName = packageName,
                 shortcutId = shortcutId,
                 userHandle = userHandle,
@@ -389,9 +529,10 @@ object ShortcutHelper {
      */
     fun extractPinShortcutRequest(context: Context, intent: Intent?): PendingPinRequest? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || intent == null) return null
-        if (!context.isUserUnlockedSafe()) return null
+        val svcCtx = systemServiceContext(context)
+        if (!svcCtx.isUserUnlockedSafe()) return null
         return try {
-            PinShortcutApi26Helper.extractPinShortcutRequest(context, intent)
+            PinShortcutApi26Helper.extractPinShortcutRequest(svcCtx, intent)
         } catch (_: Throwable) {
             null
         }
@@ -404,10 +545,11 @@ object ShortcutHelper {
      */
     fun loadShortcutDrawableForColor(context: Context, shortcutKey: String): Drawable? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return null
+        val svcCtx = systemServiceContext(context)
         val parsed = ShortcutKey.parse(shortcutKey) ?: return null
-        val targetUser = resolveUserHandleForSerial(context, parsed.userSerialNumber) ?: return null
+        val targetUser = resolveUserHandleForSerial(svcCtx, parsed.userSerialNumber) ?: return null
         return loadShortcutIconDrawable(
-            context = context,
+            context = svcCtx,
             packageName = parsed.packageName,
             shortcutId = parsed.shortcutId,
             userHandle = targetUser,
@@ -427,11 +569,12 @@ object ShortcutHelper {
         badged: Boolean = false
     ): Drawable? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return null
-        if (!isProfileAvailableForShortcuts(context, userHandle)) return null
-        if (!hasShortcutHostPermissionSafe(context)) return null
+        val svcCtx = systemServiceContext(context)
+        if (!isProfileAvailableForShortcuts(svcCtx, userHandle)) return null
+        if (!hasShortcutHostPermissionSafe(svcCtx)) return null
         return try {
             ShortcutApi25Helper.loadShortcutIconDrawable(
-                context = context,
+                context = svcCtx,
                 packageName = packageName,
                 shortcutId = shortcutId,
                 userHandle = userHandle,
@@ -452,9 +595,10 @@ object ShortcutHelper {
         packageName: String,
         userHandle: UserHandle
     ): Boolean {
-        if (!context.isUserUnlockedSafe()) return true
+        val svcCtx = systemServiceContext(context)
+        if (!svcCtx.isUserUnlockedSafe()) return true
         if (userHandle == Process.myUserHandle()) {
-            val pm = context.packageManager
+            val pm = svcCtx.packageManager
             return try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
@@ -470,7 +614,7 @@ object ShortcutHelper {
             }
         }
 
-        val um = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return true
+        val um = svcCtx.getSystemService(Context.USER_SERVICE) as? UserManager ?: return true
         val isQuietOrLocked = try {
             um.isQuietModeEnabled(userHandle) || !um.isUserUnlocked(userHandle)
         } catch (_: Throwable) {
@@ -478,7 +622,7 @@ object ShortcutHelper {
         }
         if (isQuietOrLocked) return true
 
-        val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+        val launcherApps = svcCtx.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
             ?: return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             return try {
@@ -509,8 +653,10 @@ object ShortcutHelper {
      *   to a stale serial != the active Private Space serial, or when a package is genuinely uninstalled.
      * - Purges `ProfileType.WORK` records when unlocked and absent from `userProfiles`, or when a package
      *   is genuinely uninstalled.
-     * - Re-pins persisted shortcuts present in manifest/dynamic that are not yet OS-pinned, refreshes
-     *   metadata, and marks missing IDs of still-installed apps as `isEnabled = false`.
+     * - Re-pins persisted shortcuts present in manifest/dynamic that are not yet OS-pinned
+     *   (skipping profiles where Android 15+ OS policy restricts `pinShortcuts`), refreshes
+     *   metadata from live `MANIFEST | DYNAMIC | PINNED` shortcuts, and marks missing IDs of
+     *   still-installed apps as `isEnabled = false`.
      */
     fun reconcileAllPinnedShortcuts(
         context: Context,
@@ -520,15 +666,16 @@ object ShortcutHelper {
         onRemovedKeys: ((Collection<String>) -> Unit)? = null
     ) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
-        if (!context.isUserUnlockedSafe()) return
-        if (!hasShortcutHostPermissionSafe(context)) return
+        val svcCtx = systemServiceContext(context)
+        if (!svcCtx.isUserUnlockedSafe()) return
+        if (!hasShortcutHostPermissionSafe(svcCtx)) return
 
         val currentRecords = actionsManager.pinnedShortcuts.value
         if (currentRecords.isEmpty()) return
 
-        val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager ?: return
+        val userManager = svcCtx.getSystemService(Context.USER_SERVICE) as? UserManager ?: return
         val myUser = Process.myUserHandle()
-        val myUserSerial = resolveUserSerial(context, myUser)
+        val myUserSerial = resolveUserSerial(svcCtx, myUser)
         val visibleProfiles = try {
             userManager.userProfiles
         } catch (_: Throwable) {
@@ -536,16 +683,16 @@ object ShortcutHelper {
         }
 
         val livePrivateUser = activePrivateUser?.takeIf {
-            !isPrivateSpaceLocked && isProfileAvailableForShortcuts(context, it)
+            !isPrivateSpaceLocked && isProfileAvailableForShortcuts(svcCtx, it)
         }
-        val activePrivateSerial = livePrivateUser?.let { resolveUserSerial(context, it).takeIf { s -> s >= 0L } }
+        val activePrivateSerial = livePrivateUser?.let { resolveUserSerial(svcCtx, it).takeIf { s -> s >= 0L } }
 
         val purgedKeys = LinkedHashSet<String>()
         val updatedRecords = mutableListOf<PinnedShortcutRecord>()
 
         val grouped = currentRecords.values.groupBy { it.userSerialNumber to it.packageName }
         for ((groupKey, records) in grouped) {
-            val (_, packageName) = groupKey
+            val (userSerial, packageName) = groupKey
             val activeRecordsForPkg = mutableListOf<Pair<PinnedShortcutRecord, UserHandle>>()
 
             for (record in records) {
@@ -572,7 +719,7 @@ object ShortcutHelper {
                         if (workUser == null || workUser !in visibleProfiles) {
                             // Work profile is never hidden from userProfiles; absence means deleted
                             purgedKeys.add(record.shortcutKey)
-                        } else if (isProfileAvailableForShortcuts(context, workUser)) {
+                        } else if (isProfileAvailableForShortcuts(svcCtx, workUser)) {
                             activeRecordsForPkg.add(record to workUser)
                         }
                     }
@@ -587,7 +734,7 @@ object ShortcutHelper {
                                 null
                             }
                         }
-                        if (personalUser != null && isProfileAvailableForShortcuts(context, personalUser)) {
+                        if (personalUser != null && isProfileAvailableForShortcuts(svcCtx, personalUser)) {
                             activeRecordsForPkg.add(record to personalUser)
                         }
                     }
@@ -596,15 +743,16 @@ object ShortcutHelper {
 
             if (activeRecordsForPkg.isEmpty()) continue
             val targetUser = activeRecordsForPkg.first().second
+            val targetProfileType = activeRecordsForPkg.first().first.profileType
 
-            if (!isPackageInstalledForUser(context, packageName, targetUser)) {
+            if (!isPackageInstalledForUser(svcCtx, packageName, targetUser)) {
                 for ((record, _) in activeRecordsForPkg) {
                     purgedKeys.add(record.shortcutKey)
                 }
                 continue
             }
 
-            val liveMap = queryPackageShortcutsSnapshot(context, packageName, targetUser) ?: continue
+            val liveMap = queryPackageShortcutsSnapshot(svcCtx, packageName, targetUser) ?: continue
             var needsOsRepin = false
             val desiredIds = mutableListOf<String>()
 
@@ -632,9 +780,9 @@ object ShortcutHelper {
                 }
             }
 
-            if (needsOsRepin) {
-                syncOsPinnedShortcutsForPackage(
-                    context = context,
+            if (needsOsRepin && !isOsPinRestrictedForProfile(userSerial, targetProfileType)) {
+                syncOsPinnedShortcutsForPackageWithResult(
+                    context = svcCtx,
                     packageName = packageName,
                     userHandle = targetUser,
                     persistedDesiredIds = desiredIds
@@ -667,7 +815,8 @@ object ShortcutHelper {
         actionsManager: AppActionsManager,
         appColorManager: AppColorManager
     ): Boolean {
-        val userSerial = resolveUserSerial(context, userHandle)
+        val svcCtx = systemServiceContext(context)
+        val userSerial = resolveUserSerial(svcCtx, userHandle)
         if (userSerial >= 0L) {
             invalidateContextualCacheForPackage(userSerial, packageName)
             appColorManager.removePackageShortcutKeys(userSerial, packageName)
@@ -677,20 +826,20 @@ object ShortcutHelper {
 
         IconEpochManager.incrementEpoch(packageName)
         evictShortcutMemoryCache(
-            context = context,
+            context = svcCtx,
             userSerials = if (userSerial >= 0L) listOf(userSerial) else null,
             packageName = packageName
         )
 
         if (userSerial < 0L ||
-            !isProfileAvailableForShortcuts(context, userHandle) ||
-            !hasShortcutHostPermissionSafe(context) ||
+            !isProfileAvailableForShortcuts(svcCtx, userHandle) ||
+            !hasShortcutHostPermissionSafe(svcCtx) ||
             !actionsManager.hasPinnedShortcutsForPackage(userSerial, packageName)
         ) {
             return false
         }
 
-        val liveMap = queryPackageShortcutsSnapshot(context, packageName, userHandle) ?: return false
+        val liveMap = queryPackageShortcutsSnapshot(svcCtx, packageName, userHandle) ?: return false
         val persistedForPkg = actionsManager.getPinnedShortcutsForPackage(userSerial, packageName)
         if (persistedForPkg.isEmpty()) return false
 
@@ -842,8 +991,9 @@ object ShortcutHelper {
         activityName: String?,
         userHandle: UserHandle
     ): String? {
+        val svcCtx = systemServiceContext(context)
         try {
-            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            val launcherApps = svcCtx.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
             if (launcherApps != null) {
                 val activities = launcherApps.getActivityList(packageName, userHandle)
                 val match = if (!activityName.isNullOrBlank()) {
@@ -858,7 +1008,7 @@ object ShortcutHelper {
 
         if (userHandle == Process.myUserHandle()) {
             try {
-                val pm = context.packageManager
+                val pm = svcCtx.packageManager
                 val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0L))
                 } else {
@@ -1173,6 +1323,13 @@ object ShortcutHelper {
 
     @RequiresApi(Build.VERSION_CODES.O)
     private object PinShortcutApi26Helper {
+
+        @DoNotInline
+        fun getProfiles(context: Context): List<UserHandle> {
+            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+                ?: return emptyList()
+            return launcherApps.profiles ?: emptyList()
+        }
 
         @DoNotInline
         fun isPackageInstalled(

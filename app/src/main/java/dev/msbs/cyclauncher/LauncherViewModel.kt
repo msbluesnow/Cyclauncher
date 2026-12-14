@@ -16,6 +16,7 @@ import dev.msbs.cyclauncher.model.HighlightSection
 import dev.msbs.cyclauncher.model.PinnedShortcutRecord
 import dev.msbs.cyclauncher.model.ShortcutKey
 import dev.msbs.cyclauncher.model.Tag
+import dev.msbs.cyclauncher.model.canPersistShortcutPin
 import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.icons.IconPackInfo
 import dev.msbs.cyclauncher.icons.IconPackManager
@@ -196,7 +197,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val actionsManager = AppActionsManager.getInstance(application)
     private val appColorManager = AppColorManager(safeContext)
     private val myUserSerial: Long by lazy {
-        ShortcutHelper.resolveUserSerial(safeContext, Process.myUserHandle()).coerceAtLeast(0L)
+        ShortcutHelper.resolveUserSerial(getShortcutServiceContext(), Process.myUserHandle()).coerceAtLeast(0L)
+    }
+
+    private fun getShortcutServiceContext(): Context {
+        val app = getApplication<Application>()
+        return if (app.isUserUnlockedSafe()) app else safeContext
     }
 
     val appColors: StateFlow<Map<String, AppColorBucket>> = appColorManager.appColors
@@ -383,6 +389,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var widgetHostDeleter: ((Int) -> Unit)? = null
     private val widgetProviderMap = java.util.concurrent.ConcurrentHashMap<Int, Pair<String, Long>>()
     private val profileSerialCache = java.util.concurrent.ConcurrentHashMap<UserHandle, Long>()
+    private val inFlightPinToggleKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile
     private var cachedHasLockedSecondaryProfile: Boolean = false
     @Volatile
@@ -714,10 +721,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onProfileRemoved(user: UserHandle) {
-        val serial = profileSerialCache.remove(user) ?: ShortcutHelper.resolveUserSerial(safeContext, user)
+        val serial = profileSerialCache.remove(user) ?: ShortcutHelper.resolveUserSerial(getShortcutServiceContext(), user)
         onProfileAddedOrRemoved()
         if (user == Process.myUserHandle() || serial < 0L) return
         viewModelScope.launch(Dispatchers.IO) {
+            ShortcutHelper.clearOsPinRestrictionForProfile(serial)
             ShortcutHelper.invalidateContextualCacheForProfile(serial)
             actionsManager.removeProfileShortcuts(serial)
             val tokens = listOf(serial.toString(), user.hashCode().toString())
@@ -1111,8 +1119,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
+        val shortcutContext = getShortcutServiceContext()
         val cached = ShortcutHelper.getCachedContextualShortcuts(
-            context = safeContext,
+            context = shortcutContext,
             packageName = app.packageName,
             activityName = app.activityName,
             userHandle = app.userHandle
@@ -1130,7 +1139,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         actionMenuJob = viewModelScope.launch(Dispatchers.Main.immediate) {
             val queryDeferred = viewModelScope.async(Dispatchers.IO) {
                 ShortcutHelper.queryContextualShortcuts(
-                    context = safeContext,
+                    context = shortcutContext,
                     packageName = app.packageName,
                     activityName = app.activityName,
                     userHandle = app.userHandle
@@ -1159,79 +1168,158 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
+     * Resolves the active [UserHandle] for a shortcut's [userSerialNumber] using live ViewModel
+     * profile state first (without ever returning a locked Private Space handle) and falling back
+     * to [ShortcutHelper.resolveUserHandleForSerial].
+     */
+    fun resolveUserHandleForShortcut(
+        userSerialNumber: Long,
+        profileType: ProfileType? = null
+    ): UserHandle? {
+        if (userSerialNumber < 0L) return null
+        val shortcutContext = getShortcutServiceContext()
+        val myUser = Process.myUserHandle()
+        if (profileType == ProfileType.PERSONAL || userSerialNumber == myUserSerial) {
+            return if (userSerialNumber == myUserSerial) myUser else null
+        }
+
+        val activePrivate = _privateSpaceUser.value
+        if (activePrivate != null && !_isPrivateSpaceLocked.value) {
+            val privateSerial = profileSerialCache[activePrivate]
+                ?: ShortcutHelper.resolveUserSerial(shortcutContext, activePrivate).takeIf { it >= 0L }?.also {
+                    profileSerialCache[activePrivate] = it
+                }
+            if (privateSerial == userSerialNumber) {
+                return activePrivate
+            }
+        }
+
+        if (profileType == ProfileType.PRIVATE) {
+            if (_isPrivateSpaceLocked.value) return null
+            val resolved = ShortcutHelper.resolveUserHandleForSerial(shortcutContext, userSerialNumber)
+            return if (resolved != null && ProfileType.fromUserHandle(shortcutContext, resolved) == ProfileType.PRIVATE) {
+                resolved
+            } else {
+                null
+            }
+        }
+
+        for ((handle, serial) in profileSerialCache) {
+            if (serial == userSerialNumber &&
+                handle != activePrivate &&
+                ProfileType.fromUserHandle(shortcutContext, handle) != ProfileType.PRIVATE
+            ) {
+                return handle
+            }
+        }
+
+        val resolved = ShortcutHelper.resolveUserHandleForSerial(shortcutContext, userSerialNumber) ?: return null
+        if (_isPrivateSpaceLocked.value && ProfileType.fromUserHandle(shortcutContext, resolved) == ProfileType.PRIVATE) {
+            return null
+        }
+        return resolved
+    }
+
+    /**
      * Toggles the pinned state of a contextual [shortcut] in-place (used by the PushPin button inside `AppActionMenu`).
      */
     fun togglePinShortcut(shortcut: AppShortcut) {
+        if (!inFlightPinToggleKeys.add(shortcut.shortcutKey)) return
         viewModelScope.launch(Dispatchers.IO) {
-            if (actionsManager.isPinnedShortcut(shortcut.shortcutKey)) {
-                unpinShortcutInternal(shortcut.shortcutKey)
-                return@launch
-            }
+            try {
+                if (actionsManager.isPinnedShortcut(shortcut.shortcutKey)) {
+                    unpinShortcutInternal(shortcut.shortcutKey)
+                    return@launch
+                }
 
-            val targetUser = ShortcutHelper.resolveUserHandleForSerial(safeContext, shortcut.userSerialNumber)
-            if (targetUser == null ||
-                !ShortcutHelper.isProfileAvailableForShortcuts(safeContext, targetUser) ||
-                !ShortcutHelper.hasShortcutHostPermissionSafe(safeContext)
-            ) {
-                showToastRes(R.string.toast_shortcut_pin_failed)
-                return@launch
-            }
+                val shortcutContext = getShortcutServiceContext()
+                val targetUser = resolveUserHandleForShortcut(shortcut.userSerialNumber, shortcut.profileType)
+                if (targetUser == null ||
+                    !ShortcutHelper.isProfileAvailableForShortcuts(shortcutContext, targetUser) ||
+                    !ShortcutHelper.hasShortcutHostPermissionSafe(shortcutContext)
+                ) {
+                    showToastRes(R.string.toast_shortcut_pin_failed)
+                    return@launch
+                }
 
-            val existingIds = actionsManager.getPinnedShortcutIdsForPackage(shortcut.userSerialNumber, shortcut.packageName)
-            val pinnedInOs = ShortcutHelper.syncOsPinnedShortcutsForPackage(
-                context = safeContext,
-                packageName = shortcut.packageName,
-                userHandle = targetUser,
-                persistedDesiredIds = existingIds,
-                addedId = shortcut.shortcutId
-            )
-            if (!pinnedInOs) {
-                showToastRes(R.string.toast_shortcut_pin_failed)
-                return@launch
-            }
+                val resolvedProfileType = ProfileType.fromUserHandle(shortcutContext, targetUser)
+                if (resolvedProfileType == ProfileType.PRIVATE && _isPrivateSpaceLocked.value) {
+                    showToastRes(R.string.toast_shortcut_pin_failed)
+                    return@launch
+                }
+                if (targetUser != Process.myUserHandle() && shortcut.userSerialNumber >= 0L) {
+                    profileSerialCache[targetUser] = shortcut.userSerialNumber
+                }
 
-            val live = ShortcutHelper.queryShortcutMetadata(
-                context = safeContext,
-                packageName = shortcut.packageName,
-                shortcutId = shortcut.shortcutId,
-                userHandle = targetUser
-            )
-            val record = PinnedShortcutRecord(
-                shortcutKey = shortcut.shortcutKey,
-                packageName = shortcut.packageName,
-                shortcutId = shortcut.shortcutId,
-                userSerialNumber = shortcut.userSerialNumber,
-                profileType = shortcut.profileType,
-                shortLabel = live?.shortLabel ?: shortcut.shortLabel,
-                longLabel = live?.longLabel ?: shortcut.longLabel,
-                parentActivityName = live?.parentActivityName,
-                isEnabled = live?.isEnabled ?: true,
-                disabledMessage = live?.disabledMessage,
-                pinnedAtMillis = System.currentTimeMillis()
-            )
-            val persistResult = actionsManager.pinShortcutRecord(record, addToFavorites = true)
-
-            val projected = projectSingleShortcutToAppInfo(
-                record = record,
-                installedApps = _apps.value,
-                customLabels = actionsManager.customLabels.value,
-                customMappings = actionsManager.customCharMappings.value,
-                resolvedUserHandle = targetUser
-            )
-            if (safeContext.isUserUnlockedSafe()) {
-                appColorManager.indexApps(
-                    scope = viewModelScope,
-                    apps = listOf(projected),
-                    iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
-                    pruneMissing = false
+                val existingIds = actionsManager.getPinnedShortcutIdsForPackage(shortcut.userSerialNumber, shortcut.packageName)
+                val osSyncResult = ShortcutHelper.syncOsPinnedShortcutsForPackageWithResult(
+                    context = shortcutContext,
+                    packageName = shortcut.packageName,
+                    userHandle = targetUser,
+                    persistedDesiredIds = existingIds,
+                    addedId = shortcut.shortcutId
                 )
-            }
-            prewarmIcons(listOf(record.shortcutKey))
 
-            if (persistResult.favoritesFull) {
-                showToastRes(R.string.toast_shortcut_pinned_favorites_full, persistResult.displayLabel)
-            } else {
-                showToastRes(R.string.toast_shortcut_pinned, persistResult.displayLabel)
+                val live = ShortcutHelper.queryShortcutMetadata(
+                    context = shortcutContext,
+                    packageName = shortcut.packageName,
+                    shortcutId = shortcut.shortcutId,
+                    userHandle = targetUser
+                )
+                val canPersist = canPersistShortcutPin(
+                    osPinSucceeded = osSyncResult == ShortcutHelper.SyncOsPinResult.SUCCESS,
+                    osPinRestrictedByPolicy = osSyncResult == ShortcutHelper.SyncOsPinResult.OS_POLICY_RESTRICTED,
+                    profileType = resolvedProfileType,
+                    hasLiveVerifiedShortcut = live != null,
+                    isLiveShortcutEnabled = live?.isEnabled == true
+                )
+                if (!canPersist) {
+                    showToastRes(R.string.toast_shortcut_pin_failed)
+                    return@launch
+                }
+
+                val record = PinnedShortcutRecord(
+                    shortcutKey = shortcut.shortcutKey,
+                    packageName = shortcut.packageName,
+                    shortcutId = shortcut.shortcutId,
+                    userSerialNumber = shortcut.userSerialNumber,
+                    profileType = resolvedProfileType,
+                    shortLabel = live?.shortLabel ?: shortcut.shortLabel,
+                    longLabel = live?.longLabel ?: shortcut.longLabel,
+                    parentActivityName = live?.parentActivityName,
+                    isEnabled = live?.isEnabled ?: true,
+                    disabledMessage = live?.disabledMessage,
+                    pinnedAtMillis = System.currentTimeMillis()
+                )
+                val persistResult = actionsManager.pinShortcutRecord(record, addToFavorites = true)
+
+                val projected = projectSingleShortcutToAppInfo(
+                    record = record,
+                    installedApps = _apps.value,
+                    customLabels = actionsManager.customLabels.value,
+                    customMappings = actionsManager.customCharMappings.value,
+                    resolvedUserHandle = targetUser
+                )
+                if (shortcutContext.isUserUnlockedSafe() &&
+                    ShortcutHelper.isProfileAvailableForShortcuts(shortcutContext, targetUser) &&
+                    !(record.profileType == ProfileType.PRIVATE && _isPrivateSpaceLocked.value)
+                ) {
+                    appColorManager.indexApps(
+                        scope = viewModelScope,
+                        apps = listOf(projected),
+                        iconPackVersion = computeIconPackColorVersion(_selectedIconPack.value),
+                        pruneMissing = false
+                    )
+                }
+                prewarmIcons(listOf(record.shortcutKey))
+
+                if (persistResult.favoritesFull) {
+                    showToastRes(R.string.toast_shortcut_pinned_favorites_full, persistResult.displayLabel)
+                } else {
+                    showToastRes(R.string.toast_shortcut_pinned, persistResult.displayLabel)
+                }
+            } finally {
+                inFlightPinToggleKeys.remove(shortcut.shortcutKey)
             }
         }
     }
@@ -1254,11 +1342,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appColorManager.removeKey(shortcutKey)
         ShortcutHelper.evictShortcutMemoryCache(getApplication(), shortcutKey = shortcutKey)
 
+        val shortcutContext = getShortcutServiceContext()
         val remainingIds = actionsManager.getPinnedShortcutIdsForPackage(removed.userSerialNumber, removed.packageName)
-        val targetUser = ShortcutHelper.resolveUserHandleForSerial(safeContext, removed.userSerialNumber)
-        if (targetUser != null) {
-            ShortcutHelper.syncOsPinnedShortcutsForPackage(
-                context = safeContext,
+        val targetUser = resolveUserHandleForShortcut(removed.userSerialNumber, removed.profileType)
+        if (targetUser != null && !ShortcutHelper.isOsPinRestrictedForProfile(removed.userSerialNumber, removed.profileType)) {
+            ShortcutHelper.syncOsPinnedShortcutsForPackageWithResult(
+                context = shortcutContext,
                 packageName = removed.packageName,
                 userHandle = targetUser,
                 persistedDesiredIds = remainingIds,
@@ -1275,16 +1364,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      */
     fun onShortcutsChanged(packageName: String, user: UserHandle) {
         viewModelScope.launch(Dispatchers.IO) {
-            val app = getApplication<Application>()
+            val shortcutContext = getShortcutServiceContext()
             val refreshed = ShortcutHelper.handleShortcutsChanged(
-                context = app,
+                context = shortcutContext,
                 packageName = packageName,
                 userHandle = user,
                 actionsManager = actionsManager,
                 appColorManager = appColorManager
             )
-            if (refreshed && safeContext.isUserUnlockedSafe() && ShortcutHelper.isProfileAvailableForShortcuts(safeContext, user)) {
-                val serial = ShortcutHelper.resolveUserSerial(safeContext, user)
+            if (refreshed && shortcutContext.isUserUnlockedSafe() && ShortcutHelper.isProfileAvailableForShortcuts(shortcutContext, user)) {
+                val serial = ShortcutHelper.resolveUserSerial(shortcutContext, user)
                 if (serial >= 0L) {
                     val records = actionsManager.getPinnedShortcutsForPackage(serial, packageName)
                     if (records.isNotEmpty()) {
@@ -1312,9 +1401,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun reconcilePinnedShortcutsAsync() {
         reconcileShortcutsJob?.cancel()
         reconcileShortcutsJob = viewModelScope.launch(Dispatchers.IO) {
-            if (!safeContext.isUserUnlockedSafe()) return@launch
+            val shortcutContext = getShortcutServiceContext()
+            if (!shortcutContext.isUserUnlockedSafe()) return@launch
             ShortcutHelper.reconcileAllPinnedShortcuts(
-                context = safeContext,
+                context = shortcutContext,
                 actionsManager = actionsManager,
                 activePrivateUser = _privateSpaceUser.value,
                 isPrivateSpaceLocked = _isPrivateSpaceLocked.value,
@@ -1392,13 +1482,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
+        val shortcutContext = getShortcutServiceContext()
+        val activePrivateSerial = if (!isPrivateLocked && privateUser != null) {
+            profileSerialCache[privateUser]
+                ?: ShortcutHelper.resolveUserSerial(shortcutContext, privateUser).takeIf { it >= 0L }?.also {
+                    profileSerialCache[privateUser] = it
+                }
+        } else {
+            null
+        }
         val unlockedSecondarySerials = activeUnlockedProfileSerials
-        val isPrimaryUnlocked = if (unlockedOnly) safeContext.isUserUnlockedSafe() else true
+        val isPrimaryUnlocked = if (unlockedOnly) shortcutContext.isUserUnlockedSafe() else true
         val projected = ArrayList<AppInfo>(pinnedMap.size)
 
         for (record in pinnedMap.values) {
             if (record.profileType == ProfileType.PRIVATE) {
                 if (isPrivateLocked || privateUser == null) continue
+                if (activePrivateSerial != null && record.userSerialNumber != activePrivateSerial) continue
             }
             if (unlockedOnly) {
                 when (record.profileType) {
@@ -1412,7 +1512,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 ProfileType.PERSONAL -> myUser
                 ProfileType.PRIVATE -> privateUser ?: continue
                 ProfileType.WORK -> serialToUser[record.userSerialNumber]
-                    ?: ShortcutHelper.resolveUserHandleForSerial(safeContext, record.userSerialNumber)
+                    ?: ShortcutHelper.resolveUserHandleForSerial(shortcutContext, record.userSerialNumber)
                     ?: continue
             }
 
@@ -1452,7 +1552,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         user: UserHandle,
         installedProfileApps: List<AppInfo>
     ): List<AppInfo> {
-        val serial = profileSerialCache[user] ?: ShortcutHelper.resolveUserSerial(safeContext, user)
+        val serial = profileSerialCache[user] ?: ShortcutHelper.resolveUserSerial(getShortcutServiceContext(), user)
         if (serial < 0L) return emptyList()
         val pinned = actionsManager.pinnedShortcuts.value
         if (pinned.isEmpty()) return emptyList()
@@ -3410,7 +3510,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
-        val resolvedSerial = ShortcutHelper.resolveUserSerial(safeContext, user)
+        val resolvedSerial = ShortcutHelper.resolveUserSerial(getShortcutServiceContext(), user)
         if (resolvedSerial >= 0L) {
             ShortcutHelper.invalidateContextualCacheForPackage(resolvedSerial, packageName)
             ShortcutHelper.evictShortcutMemoryCache(getApplication(), userSerials = listOf(resolvedSerial), packageName = packageName)
@@ -3433,7 +3533,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onPackageAddedOrUpdated(packageName: String, user: UserHandle = Process.myUserHandle()) {
         invalidateIconCache(packageName)
-        val resolvedSerial = ShortcutHelper.resolveUserSerial(safeContext, user)
+        val resolvedSerial = ShortcutHelper.resolveUserSerial(getShortcutServiceContext(), user)
         if (resolvedSerial >= 0L) {
             ShortcutHelper.invalidateContextualCacheForPackage(resolvedSerial, packageName)
             ShortcutHelper.evictShortcutMemoryCache(getApplication(), userSerials = listOf(resolvedSerial), packageName = packageName)
