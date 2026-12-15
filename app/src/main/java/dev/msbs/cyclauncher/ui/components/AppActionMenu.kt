@@ -81,12 +81,23 @@ fun AppActionMenu(
     onUnpinShortcut: () -> Unit = {},
     handSide: HandSide = HandSide.RIGHT,
     accentColor: AccentColor = AccentColor.SKY,
-    popupTheme: PopupTheme = PopupTheme.DARK
+    popupTheme: PopupTheme = PopupTheme.DARK,
+    isCompact: Boolean = false
 ) {
-    val menuWidth = 252.dp
+    val menuWidth = if (isCompact) {
+        if (app.isPinnedShortcut) 268.dp else 248.dp
+    } else {
+        252.dp
+    }
     val showContextualShortcuts = !app.isPinnedShortcut && contextualShortcuts.isNotEmpty()
     val hasParentSubtitle = app.isPinnedShortcut && !app.parentAppLabel.isNullOrBlank()
-    val menuHeight = if (app.isPinnedShortcut) {
+    val menuHeight = if (isCompact) {
+        if (app.isPinnedShortcut) {
+            (104 + (if (hasParentSubtitle) 16 else 0)).dp
+        } else {
+            (104 + (if (showContextualShortcuts) contextualShortcuts.size * 36 + 7 else 0)).dp
+        }
+    } else if (app.isPinnedShortcut) {
         (61 + (if (hasParentSubtitle) 16 else 0) + 6 * 48).dp
     } else {
         (61 + (if (showContextualShortcuts) contextualShortcuts.size * 44 + 9 else 0) + 5 * 48).dp
@@ -96,6 +107,14 @@ fun AppActionMenu(
         menuWidth = menuWidth,
         menuHeight = menuHeight
     )
+
+    var compactActionHint by remember(app.componentKey, isCompact) { mutableStateOf<String?>(null) }
+    LaunchedEffect(compactActionHint) {
+        if (compactActionHint != null) {
+            kotlinx.coroutines.delay(1800L)
+            compactActionHint = null
+        }
+    }
 
     Popup(
         offset = popupOffset,
@@ -108,23 +127,27 @@ fun AppActionMenu(
                 .clip(RoundedCornerShape(16.dp))
                 .background(popupTheme.backgroundColor)
                 .border(1.dp, popupTheme.borderColor, RoundedCornerShape(16.dp))
-                .padding(vertical = 8.dp)
+                .padding(vertical = if (isCompact) 6.dp else 8.dp)
         ) {
             Column {
                 val iconPainter = rememberAppIconPainter(app.iconKey, 20, includeShortcutBadge = false)
+                val headerIconSize = if (isCompact) 18.dp else 20.dp
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = if (handSide == HandSide.LEFT) Arrangement.Start else Arrangement.End,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(
+                            horizontal = if (isCompact) 12.dp else 16.dp,
+                            vertical = if (isCompact) 5.dp else 8.dp
+                        )
                 ) {
                     if (handSide == HandSide.LEFT) {
                         Image(
                             painter = iconPainter,
                             contentDescription = null,
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(headerIconSize)
                                 .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -133,10 +156,11 @@ fun AppActionMenu(
                         horizontalAlignment = if (handSide == HandSide.LEFT) Alignment.Start else Alignment.End,
                         modifier = Modifier.weight(1f)
                     ) {
+                        val activeHint = if (isCompact) compactActionHint else null
                         Text(
-                            text = app.label,
+                            text = activeHint ?: app.label,
                             style = MaterialTheme.typography.titleSmall,
-                            color = popupTheme.contentColor,
+                            color = if (activeHint != null) accentColor.color else popupTheme.contentColor,
                             fontWeight = FontWeight.Bold,
                             textAlign = if (handSide == HandSide.LEFT) TextAlign.Start else TextAlign.End,
                             maxLines = 1,
@@ -162,7 +186,7 @@ fun AppActionMenu(
                             painter = iconPainter,
                             contentDescription = null,
                             modifier = Modifier
-                                .size(20.dp)
+                                .size(headerIconSize)
                                 .graphicsLayer { if (!app.isEnabled) alpha = 0.48f }
                         )
                     }
@@ -170,7 +194,10 @@ fun AppActionMenu(
 
                 HorizontalDivider(
                     color = popupTheme.dividerColor,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(
+                        horizontal = if (isCompact) 10.dp else 12.dp,
+                        vertical = if (isCompact) 3.dp else 4.dp
+                    )
                 )
 
                 if (showContextualShortcuts) {
@@ -181,6 +208,7 @@ fun AppActionMenu(
                             handSide = handSide,
                             accentColor = accentColor,
                             popupTheme = popupTheme,
+                            isCompact = isCompact,
                             onClick = {
                                 onShortcutClick(shortcut)
                                 onDismiss()
@@ -193,107 +221,283 @@ fun AppActionMenu(
 
                     HorizontalDivider(
                         color = popupTheme.dividerColor,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(
+                            horizontal = if (isCompact) 10.dp else 12.dp,
+                            vertical = if (isCompact) 3.dp else 4.dp
+                        )
                     )
                 }
 
-                MenuItem(
-                    text = if (isFavorite) stringResource(R.string.action_menu_remove_favorite) else stringResource(R.string.action_menu_add_favorite),
-                    icon = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
-                    accentColor = accentColor,
-                    popupTheme = popupTheme,
-                    handSide = handSide,
-                    onClick = {
-                        onToggleFavorite()
-                        onDismiss()
+                if (isCompact) {
+                    val favoriteLabel = if (isFavorite) {
+                        stringResource(R.string.action_menu_remove_favorite)
+                    } else {
+                        stringResource(R.string.action_menu_add_favorite)
                     }
-                )
+                    val tagsLabel = stringResource(R.string.action_menu_manage_tags)
+                    val renameLabel = stringResource(R.string.action_menu_rename)
+                    val infoLabel = stringResource(R.string.action_menu_info)
+                    val openParentLabel = stringResource(R.string.action_menu_open_parent_app)
+                    val unpinLabel = stringResource(R.string.action_menu_unpin_shortcut)
+                    val uninstallLabel = stringResource(R.string.action_menu_uninstall)
 
-                MenuItem(
-                    text = stringResource(R.string.action_menu_manage_tags),
-                    icon = Icons.AutoMirrored.Outlined.Label,
-                    accentColor = accentColor,
-                    popupTheme = popupTheme,
-                    handSide = handSide,
-                    onClick = {
-                        onTagsClick()
-                        onDismiss()
+                    val compactActions = buildList {
+                        add(
+                            CompactMenuAction(
+                                icon = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                label = favoriteLabel,
+                                isHighlighted = isFavorite,
+                                onClick = {
+                                    onToggleFavorite()
+                                    onDismiss()
+                                }
+                            )
+                        )
+                        add(
+                            CompactMenuAction(
+                                icon = Icons.AutoMirrored.Outlined.Label,
+                                label = tagsLabel,
+                                onClick = {
+                                    onTagsClick()
+                                    onDismiss()
+                                }
+                            )
+                        )
+                        add(
+                            CompactMenuAction(
+                                icon = Icons.Outlined.Edit,
+                                label = renameLabel,
+                                onClick = {
+                                    onRename()
+                                    onDismiss()
+                                }
+                            )
+                        )
+                        if (app.isPinnedShortcut) {
+                            add(
+                                CompactMenuAction(
+                                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                                    label = openParentLabel,
+                                    onClick = {
+                                        onOpenParentApp()
+                                        onDismiss()
+                                    }
+                                )
+                            )
+                            add(
+                                CompactMenuAction(
+                                    icon = Icons.Outlined.Info,
+                                    label = infoLabel,
+                                    onClick = {
+                                        onInfo()
+                                        onDismiss()
+                                    }
+                                )
+                            )
+                            add(
+                                CompactMenuAction(
+                                    icon = Icons.Outlined.PushPin,
+                                    label = unpinLabel,
+                                    isDestructive = true,
+                                    onClick = {
+                                        onUnpinShortcut()
+                                        onDismiss()
+                                    }
+                                )
+                            )
+                        } else {
+                            add(
+                                CompactMenuAction(
+                                    icon = Icons.Outlined.Info,
+                                    label = infoLabel,
+                                    onClick = {
+                                        onInfo()
+                                        onDismiss()
+                                    }
+                                )
+                            )
+                            add(
+                                CompactMenuAction(
+                                    icon = Icons.Outlined.Delete,
+                                    label = uninstallLabel,
+                                    isDestructive = true,
+                                    onClick = {
+                                        onUninstall()
+                                        onDismiss()
+                                    }
+                                )
+                            )
+                        }
                     }
-                )
 
-                MenuItem(
-                    text = stringResource(R.string.action_menu_rename),
-                    icon = Icons.Outlined.Edit,
-                    accentColor = accentColor,
-                    popupTheme = popupTheme,
-                    handSide = handSide,
-                    onClick = {
-                        onRename()
-                        onDismiss()
-                    }
-                )
-
-                if (app.isPinnedShortcut) {
-                    MenuItem(
-                        text = stringResource(R.string.action_menu_open_parent_app),
-                        icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                    CompactActionIconBar(
+                        actions = compactActions,
+                        handSide = handSide,
                         accentColor = accentColor,
                         popupTheme = popupTheme,
-                        handSide = handSide,
-                        onClick = {
-                            onOpenParentApp()
-                            onDismiss()
-                        }
-                    )
-
-                    MenuItem(
-                        text = stringResource(R.string.action_menu_info),
-                        icon = Icons.Outlined.Info,
-                        accentColor = accentColor,
-                        popupTheme = popupTheme,
-                        handSide = handSide,
-                        onClick = {
-                            onInfo()
-                            onDismiss()
-                        }
-                    )
-
-                    MenuItem(
-                        text = stringResource(R.string.action_menu_unpin_shortcut),
-                        icon = Icons.Outlined.PushPin,
-                        accentColor = accentColor,
-                        popupTheme = popupTheme,
-                        handSide = handSide,
-                        onClick = {
-                            onUnpinShortcut()
-                            onDismiss()
-                        }
+                        onHint = { hint -> compactActionHint = hint }
                     )
                 } else {
                     MenuItem(
-                        text = stringResource(R.string.action_menu_info),
-                        icon = Icons.Outlined.Info,
+                        text = if (isFavorite) stringResource(R.string.action_menu_remove_favorite) else stringResource(R.string.action_menu_add_favorite),
+                        icon = if (isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
                         accentColor = accentColor,
                         popupTheme = popupTheme,
                         handSide = handSide,
                         onClick = {
-                            onInfo()
+                            onToggleFavorite()
                             onDismiss()
                         }
                     )
 
                     MenuItem(
-                        text = stringResource(R.string.action_menu_uninstall),
-                        icon = Icons.Outlined.Delete,
+                        text = stringResource(R.string.action_menu_manage_tags),
+                        icon = Icons.AutoMirrored.Outlined.Label,
                         accentColor = accentColor,
                         popupTheme = popupTheme,
                         handSide = handSide,
                         onClick = {
-                            onUninstall()
+                            onTagsClick()
                             onDismiss()
                         }
                     )
+
+                    MenuItem(
+                        text = stringResource(R.string.action_menu_rename),
+                        icon = Icons.Outlined.Edit,
+                        accentColor = accentColor,
+                        popupTheme = popupTheme,
+                        handSide = handSide,
+                        onClick = {
+                            onRename()
+                            onDismiss()
+                        }
+                    )
+
+                    if (app.isPinnedShortcut) {
+                        MenuItem(
+                            text = stringResource(R.string.action_menu_open_parent_app),
+                            icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                            accentColor = accentColor,
+                            popupTheme = popupTheme,
+                            handSide = handSide,
+                            onClick = {
+                                onOpenParentApp()
+                                onDismiss()
+                            }
+                        )
+
+                        MenuItem(
+                            text = stringResource(R.string.action_menu_info),
+                            icon = Icons.Outlined.Info,
+                            accentColor = accentColor,
+                            popupTheme = popupTheme,
+                            handSide = handSide,
+                            onClick = {
+                                onInfo()
+                                onDismiss()
+                            }
+                        )
+
+                        MenuItem(
+                            text = stringResource(R.string.action_menu_unpin_shortcut),
+                            icon = Icons.Outlined.PushPin,
+                            accentColor = accentColor,
+                            popupTheme = popupTheme,
+                            handSide = handSide,
+                            onClick = {
+                                onUnpinShortcut()
+                                onDismiss()
+                            }
+                        )
+                    } else {
+                        MenuItem(
+                            text = stringResource(R.string.action_menu_info),
+                            icon = Icons.Outlined.Info,
+                            accentColor = accentColor,
+                            popupTheme = popupTheme,
+                            handSide = handSide,
+                            onClick = {
+                                onInfo()
+                                onDismiss()
+                            }
+                        )
+
+                        MenuItem(
+                            text = stringResource(R.string.action_menu_uninstall),
+                            icon = Icons.Outlined.Delete,
+                            accentColor = accentColor,
+                            popupTheme = popupTheme,
+                            handSide = handSide,
+                            onClick = {
+                                onUninstall()
+                                onDismiss()
+                            }
+                        )
+                    }
                 }
+            }
+        }
+    }
+}
+
+private data class CompactMenuAction(
+    val icon: ImageVector,
+    val label: String,
+    val isHighlighted: Boolean = false,
+    val isDestructive: Boolean = false,
+    val onClick: () -> Unit
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CompactActionIconBar(
+    actions: List<CompactMenuAction>,
+    handSide: HandSide,
+    accentColor: AccentColor,
+    popupTheme: PopupTheme,
+    onHint: (String) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val orderedActions = if (handSide == HandSide.RIGHT) actions.reversed() else actions
+    val destructiveColor = if (popupTheme == PopupTheme.DARK) Color(0xFFEF4444) else Color(0xFFDC2626)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        orderedActions.forEach { action ->
+            val bgColor = when {
+                action.isDestructive -> destructiveColor.copy(alpha = 0.12f)
+                action.isHighlighted -> accentColor.color.copy(alpha = 0.20f)
+                else -> popupTheme.contentColor.copy(alpha = 0.07f)
+            }
+            val iconTint = if (action.isDestructive) destructiveColor else accentColor.color
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bgColor)
+                    .combinedClickable(
+                        onClick = action.onClick,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onHint(action.label)
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = action.icon,
+                    contentDescription = action.label,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -306,6 +510,7 @@ private fun ContextualShortcutRow(
     handSide: HandSide,
     accentColor: AccentColor,
     popupTheme: PopupTheme,
+    isCompact: Boolean = false,
     onClick: () -> Unit,
     onTogglePin: () -> Unit
 ) {
@@ -327,7 +532,7 @@ private fun ContextualShortcutRow(
     val pinButton: @Composable () -> Unit = {
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(if (isCompact) 28.dp else 32.dp)
                 .clip(CircleShape)
                 .clickable {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -344,7 +549,7 @@ private fun ContextualShortcutRow(
                 },
                 tint = pinTint,
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(if (isCompact) 16.dp else 18.dp)
                     .graphicsLayer {
                         scaleX = pinScale
                         scaleY = pinScale
@@ -353,14 +558,20 @@ private fun ContextualShortcutRow(
         }
     }
 
+    val rowOuterPadding = if (isCompact) 12.dp else 16.dp
+    val rowInnerPadding = if (isCompact) 8.dp else 10.dp
+    val iconSize = if (isCompact) 18.dp else 20.dp
+    val iconSpacer = if (isCompact) 10.dp else 12.dp
+    val labelStyle = if (isCompact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(if (isCompact) 36.dp else 44.dp)
             .clickable { onClick() }
             .padding(
-                start = if (handSide == HandSide.LEFT) 16.dp else 10.dp,
-                end = if (handSide == HandSide.LEFT) 10.dp else 16.dp
+                start = if (handSide == HandSide.LEFT) rowOuterPadding else rowInnerPadding,
+                end = if (handSide == HandSide.LEFT) rowInnerPadding else rowOuterPadding
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -368,13 +579,13 @@ private fun ContextualShortcutRow(
             Image(
                 painter = iconPainter,
                 contentDescription = null,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(iconSpacer))
             Text(
                 text = shortcut.shortLabel,
                 color = popupTheme.contentColor,
-                style = MaterialTheme.typography.bodyMedium,
+                style = labelStyle,
                 textAlign = TextAlign.Start,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -388,17 +599,17 @@ private fun ContextualShortcutRow(
             Text(
                 text = shortcut.shortLabel,
                 color = popupTheme.contentColor,
-                style = MaterialTheme.typography.bodyMedium,
+                style = labelStyle,
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(iconSpacer))
             Image(
                 painter = iconPainter,
                 contentDescription = null,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
     }

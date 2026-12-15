@@ -1818,6 +1818,7 @@ private fun ActiveLauncherDialogOverlays(
     val accentColor by viewModel.accentColor.collectAsState()
     val buttonTextColor by viewModel.buttonTextColor.collectAsState()
     val handSide by viewModel.handSide.collectAsState()
+    val compactAppMenu by viewModel.compactAppMenu.collectAsState()
     val pinnedShortcutKeys by viewModel.pinnedShortcutKeys.collectAsState()
     val popupTheme = dev.msbs.cyclauncher.ui.theme.LocalPopupTheme.current
 
@@ -1842,7 +1843,8 @@ private fun ActiveLauncherDialogOverlays(
             onUnpinShortcut = { viewModel.unpinShortcut(componentKey) },
             handSide = handSide,
             accentColor = accentColor,
-            popupTheme = popupTheme
+            popupTheme = popupTheme,
+            isCompact = compactAppMenu
         )
     }
 

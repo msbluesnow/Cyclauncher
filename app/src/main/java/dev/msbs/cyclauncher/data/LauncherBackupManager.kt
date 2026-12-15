@@ -504,6 +504,7 @@ class LauncherBackupManager(
         if (!settingsObj.has("monochrome_tags")) settingsObj.put("monochrome_tags", "false")
         if (!settingsObj.has("show_tags_area")) settingsObj.put("show_tags_area", "true")
         if (!settingsObj.has("show_history_area")) settingsObj.put("show_history_area", "true")
+        if (!settingsObj.has("compact_app_menu")) settingsObj.put("compact_app_menu", "false")
         if (!settingsObj.has("show_keep_android_open_days")) settingsObj.put("show_keep_android_open_days", "true")
         if (!settingsObj.has("screen_scrim_alpha")) settingsObj.put("screen_scrim_alpha", "0.0")
         if (!settingsObj.has("capsule_alpha")) settingsObj.put("capsule_alpha", "0.0")

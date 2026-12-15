@@ -148,6 +148,10 @@
     <string name="settings_main_screen_all_visible">Alle Bereiche Sichtbar</string>
     <string name="settings_hide_history_desc">Verlauf Ausgeblendet</string>
     <string name="settings_hide_tags_desc">Tags Ausgeblendet</string>
+    <string name="settings_app_menu">App-Menü</string>
+    <string name="settings_app_menu_options">App-Menü-Stil wählen</string>
+    <string name="settings_app_menu_expanded">Erweitert</string>
+    <string name="settings_app_menu_compact">Kompakt</string>
 
     <string name="settings_language">Sprache</string>
     <string name="settings_select_language">Sprache Auswählen</string>

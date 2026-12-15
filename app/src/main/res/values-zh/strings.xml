@@ -148,6 +148,10 @@
     <string name="settings_main_screen_all_visible">所有区域可见</string>
     <string name="settings_hide_history_desc">隐藏历史记录</string>
     <string name="settings_hide_tags_desc">隐藏标签</string>
+    <string name="settings_app_menu">应用菜单</string>
+    <string name="settings_app_menu_options">选择应用菜单样式</string>
+    <string name="settings_app_menu_expanded">展开</string>
+    <string name="settings_app_menu_compact">紧凑</string>
 
     <string name="settings_language">语言</string>
     <string name="settings_select_language">选择语言</string>

@@ -149,6 +149,10 @@
     <string name="settings_main_screen_all_visible">सभी क्षेत्र दिखाई दे रहे हैं</string>
     <string name="settings_hide_history_desc">इतिहास छिपा हुआ</string>
     <string name="settings_hide_tags_desc">टैग छिपे हुए</string>
+    <string name="settings_app_menu">ऐप मेनू</string>
+    <string name="settings_app_menu_options">ऐप मेनू शैली चुनें</string>
+    <string name="settings_app_menu_expanded">विस्तारित</string>
+    <string name="settings_app_menu_compact">कॉम्पैक्ट</string>
 
     <string name="settings_language">भाषा</string>
     <string name="settings_select_language">भाषा चुनें</string>

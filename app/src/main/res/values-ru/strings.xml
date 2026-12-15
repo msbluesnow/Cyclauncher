@@ -146,6 +146,10 @@
     <string name="settings_main_screen_all_visible">Все Области Видны</string>
     <string name="settings_hide_history_desc">История Скрыта</string>
     <string name="settings_hide_tags_desc">Теги Скрыты</string>
+    <string name="settings_app_menu">Меню Приложений</string>
+    <string name="settings_app_menu_options">Выбрать Вид Меню Приложений</string>
+    <string name="settings_app_menu_expanded">Расширенное</string>
+    <string name="settings_app_menu_compact">Компактное</string>
 
     <string name="settings_language">Язык</string>
     <string name="settings_select_language">Выбрать Язык</string>

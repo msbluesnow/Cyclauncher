@@ -301,6 +301,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _showHistoryArea = MutableStateFlow(true)
     val showHistoryArea: StateFlow<Boolean> = _showHistoryArea
 
+    private val _compactAppMenu = MutableStateFlow(false)
+    val compactAppMenu: StateFlow<Boolean> = _compactAppMenu
+
     private val _showKeepAndroidOpenDays = MutableStateFlow(true)
     val showKeepAndroidOpenDays: StateFlow<Boolean> = _showKeepAndroidOpenDays
 
@@ -2340,6 +2343,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _monochromeTags.value = prefs.safeGetBoolean("monochrome_tags", false)
         _showTagsArea.value = prefs.safeGetBoolean("show_tags_area", true)
         _showHistoryArea.value = prefs.safeGetBoolean("show_history_area", true)
+        _compactAppMenu.value = prefs.safeGetBoolean("compact_app_menu", false)
         _showKeepAndroidOpenDays.value = prefs.safeGetBoolean("show_keep_android_open_days", true)
         if (prefs.safeGetBoolean("is_tutorial_completed", false)) {
             _showTutorial.value = false
@@ -2558,6 +2562,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setShowHistoryArea(enabled: Boolean) {
         _showHistoryArea.value = enabled
         editPrefs { putBoolean("show_history_area", enabled) }
+    }
+
+    /** Toggles between expanded (default) and compact single-row icon layout for AppActionMenu. */
+    fun setCompactAppMenu(enabled: Boolean) {
+        _compactAppMenu.value = enabled
+        editPrefs { putBoolean("compact_app_menu", enabled) }
     }
 
     fun setMonochromeTags(enabled: Boolean) {

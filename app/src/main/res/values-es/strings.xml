@@ -148,6 +148,10 @@
     <string name="settings_main_screen_all_visible">Todas las Áreas Visibles</string>
     <string name="settings_hide_history_desc">Historial Oculto</string>
     <string name="settings_hide_tags_desc">Etiquetas Ocultas</string>
+    <string name="settings_app_menu">Menú de Apps</string>
+    <string name="settings_app_menu_options">Seleccionar Estilo del Menú</string>
+    <string name="settings_app_menu_expanded">Expandido</string>
+    <string name="settings_app_menu_compact">Compacto</string>
 
     <string name="settings_language">Idioma</string>
     <string name="settings_select_language">Seleccionar Idioma</string>

@@ -43,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -120,6 +121,7 @@ fun SettingsScreen(
     val monochromeTags by viewModel.monochromeTags.collectAsState()
     val showTagsArea by viewModel.showTagsArea.collectAsState()
     val showHistoryArea by viewModel.showHistoryArea.collectAsState()
+    val compactAppMenu by viewModel.compactAppMenu.collectAsState()
     val showKeepAndroidOpenDays by viewModel.showKeepAndroidOpenDays.collectAsState()
     val isWpDark by viewModel.isWallpaperDark.collectAsState()
     val customCharMappings by viewModel.customCharMappings.collectAsState()
@@ -263,6 +265,7 @@ fun SettingsScreen(
                             monochromeTags = monochromeTags,
                             showTagsArea = showTagsArea,
                             showHistoryArea = showHistoryArea,
+                            compactAppMenu = compactAppMenu,
                             accentColor = accentColor,
                             primaryTextColor = primaryTextColor,
                             popupTheme = popupTheme,
@@ -276,7 +279,8 @@ fun SettingsScreen(
                             onMonochromeHistoryChange = { viewModel.setMonochromeHistory(it) },
                             onMonochromeTagsChange = { viewModel.setMonochromeTags(it) },
                             onShowTagsAreaChange = { viewModel.setShowTagsArea(it) },
-                            onShowHistoryAreaChange = { viewModel.setShowHistoryArea(it) }
+                            onShowHistoryAreaChange = { viewModel.setShowHistoryArea(it) },
+                            onCompactAppMenuChange = { viewModel.setCompactAppMenu(it) }
                         )
 
                         SettingsDivider(primaryTextColor, top = 5.dp, bottom = 8.dp)
@@ -928,6 +932,7 @@ private fun StatusBarAndAnimationsSection(
     monochromeTags: Boolean,
     showTagsArea: Boolean,
     showHistoryArea: Boolean,
+    compactAppMenu: Boolean,
     accentColor: AccentColor,
     primaryTextColor: PrimaryTextColor,
     popupTheme: PopupTheme,
@@ -941,7 +946,8 @@ private fun StatusBarAndAnimationsSection(
     onMonochromeHistoryChange: (Boolean) -> Unit,
     onMonochromeTagsChange: (Boolean) -> Unit,
     onShowTagsAreaChange: (Boolean) -> Unit,
-    onShowHistoryAreaChange: (Boolean) -> Unit
+    onShowHistoryAreaChange: (Boolean) -> Unit,
+    onCompactAppMenuChange: (Boolean) -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -1473,7 +1479,123 @@ private fun StatusBarAndAnimationsSection(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TouchMarqueeText(
+                    text = stringResource(R.string.settings_app_menu),
+                    color = primaryTextColor.color,
+                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                var appMenuExpanded by remember { mutableStateOf(false) }
+
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(primaryTextColor.capsuleColor(0.08f, isNested = true))
+                            .border(1.dp, primaryTextColor.capsuleBorderColor(0.18f), RoundedCornerShape(8.dp))
+                            .clickable { appMenuExpanded = true }
+                            .padding(horizontal = 7.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (compactAppMenu) Icons.Outlined.ViewColumn else Icons.AutoMirrored.Outlined.ViewList,
+                            contentDescription = stringResource(
+                                if (compactAppMenu) R.string.settings_app_menu_compact else R.string.settings_app_menu_expanded
+                            ),
+                            tint = accentColor.color,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.ArrowDropDown,
+                            contentDescription = stringResource(R.string.settings_app_menu_options),
+                            tint = primaryTextColor.color.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AppDropdownMenu(
+                        expanded = appMenuExpanded,
+                        onDismissRequest = { appMenuExpanded = false },
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = popupTheme.solidBackgroundColor,
+                        border = BorderStroke(1.dp, popupTheme.borderColor),
+                        shadowElevation = 8.dp
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                TouchMarqueeText(
+                                    text = stringResource(R.string.settings_app_menu_expanded),
+                                    color = if (!compactAppMenu) accentColor.color else popupTheme.contentColor,
+                                    fontWeight = if (!compactAppMenu) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ViewList,
+                                    contentDescription = null,
+                                    tint = if (!compactAppMenu) accentColor.color else popupTheme.contentColor.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            trailingIcon = if (!compactAppMenu) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = accentColor.color,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                onCompactAppMenuChange(false)
+                                appMenuExpanded = false
+                            }
+                        )
+
+                        DropdownMenuItem(
+                            text = {
+                                TouchMarqueeText(
+                                    text = stringResource(R.string.settings_app_menu_compact),
+                                    color = if (compactAppMenu) accentColor.color else popupTheme.contentColor,
+                                    fontWeight = if (compactAppMenu) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.ViewColumn,
+                                    contentDescription = null,
+                                    tint = if (compactAppMenu) accentColor.color else popupTheme.contentColor.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            trailingIcon = if (compactAppMenu) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = accentColor.color,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                onCompactAppMenuChange(true)
+                                appMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 }
