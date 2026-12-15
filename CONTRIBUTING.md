@@ -5,7 +5,7 @@ Thank you for your interest in contributing to **Cyclauncher**! We welcome bug f
 This guide provides an overview of the project setup, architectural conventions, and the workflow for submitting pull requests.
 
 > [!NOTE]
-> **v1.2.0 Latest Release**: Cyclauncher is now at **v1.2.0 / Build 30**. Contributions focusing on **bug fixes, crash resolutions, stability, performance polish, accessibility, and translations** remain actively encouraged and prioritized.
+> **v1.3.0 Latest Release**: Cyclauncher is now at **v1.3.0 / Build 31**. Contributions focusing on **bug fixes, crash resolutions, stability, performance polish, accessibility, and translations** remain actively encouraged and prioritized.
 
 ---
 
@@ -36,32 +36,50 @@ chmod +x gradlew
 
 ## 📂 Project Architecture
 
-Cyclauncher is built using **Kotlin 2.2.10**, **Jetpack Compose** (Material 3), and **MVVM architecture** with Kotlin Coroutines and `StateFlow`.
+Cyclauncher is built using **Kotlin 2.4.20**, **Jetpack Compose** (Material 3), and **MVVM architecture** with Kotlin Coroutines and `StateFlow`.
 
 ```
 app/src/main/java/dev/msbs/cyclauncher/
 ├── MainActivity.kt                # Activity entry point, pager states, BackHandler logic, edge-to-edge
-├── LauncherViewModel.kt            # Core ViewModel handling StateFlows, app filtering, theme state
-├── CyclauncherApp.kt               # Application class with Coil 3 ImageLoader setup & memory management
+├── PinShortcutActivity.kt         # Themed CONFIRM_PIN_SHORTCUT pin confirmation flow
+├── LauncherViewModel.kt           # Core ViewModel handling StateFlows, app filtering, theme state
+├── CyclauncherApp.kt              # Application class with Coil 3 ImageLoader setup & memory management
 │
-├── coil/                          # Custom Coil 3 asynchronous app icon fetcher
-│   └── AppIconFetcher.kt
+├── coil/                          # Custom Coil 3 asynchronous app & shortcut icon fetchers
+│   ├── AppIconFetcher.kt
+│   └── ShortcutIconFetcher.kt
 │
 ├── data/                          # Data layer & persistence
-│   └── AppActionsManager.kt        # Favorites, history, tags, custom labels, character maps & AI auto-tagging
+│   └── AppActionsManager.kt       # Favorites, history, tags, shortcuts, custom labels & character maps
+│
+├── icons/                         # Third-party icon pack parsing, shaping & reboot-safe state policy
+│   ├── IconPackManager.kt
+│   ├── IconPackStatePolicy.kt
+│   └── IconShape.kt
 │
 ├── model/                         # Core data models
 │   ├── AppInfo.kt                 # Application metadata (packageName, activityName, label, searchChar)
-│   ├── FavoriteItem.kt            # Polymorphic favorite entries (FavoriteApp vs FavoriteTag)
+│   ├── FavoriteItem.kt            # Polymorphic favorite entries (App, Shortcut, TagFolder)
+│   ├── ShortcutModels.kt          # Collision-proof ShortcutKey, records & JSON codec
 │   └── Tag.kt                     # Custom tag model (id, name, color)
+│
+├── shortcuts/                     # Contextual & pinned app shortcut OS reconciliation
+│   └── ShortcutHelper.kt
+│
+├── seasonal/                      # Isolated temporary holiday mini-game & shimmering snowflake UI
+│   ├── SeasonalSnowflakeIcon.kt
+│   ├── SeasonalWinterPrefs.kt
+│   ├── WinterFlameGameEngine.kt
+│   └── WinterFlameGameOverlay.kt
 │
 ├── widget/                        # Android widget host & lifecycle
 │   └── LauncherAppWidgetHost.kt   # AppWidgetHost subclass with error handling and lifecycle binding
 │
 ├── ui/                            # User Interface
 │   ├── components/
-│   │   ├── AppActionMenu.kt             # Context menu (Favorites, Edit Label, Tags, Uninstall)
+│   │   ├── AppActionMenu.kt             # Context menu (Standard & Compact layouts, shortcuts, uninstall)
 │   │   ├── AppUiComponents.kt           # Shared UI elements (AppIconPainter, AppListItemWithIcon)
+│   │   ├── ContributorsDialog.kt        # In-app contributors showcase modal
 │   │   ├── CustomWidgetPickerSheet.kt   # Bottom sheet widget picker with search, accordions, and live previews
 │   │   ├── KeepAndroidOpenBanner.kt     # Keep Android Open countdown banner & FreeDroidWarn integration
 │   │   ├── RectangularAlphabetWheel.kt  # Custom Canvas-rendered wheel with deceleration physics
@@ -102,7 +120,7 @@ app/src/main/java/dev/msbs/cyclauncher/
 4. **Gesture & SystemUI Compatibility:** Do not re-introduce `windowIsTranslucent` or `FLAG_LAYOUT_NO_LIMITS`. Always preserve standard `taskAffinity` and use `enableEdgeToEdge()` to maintain gesture navigation and Recents overview support.
 5. **Direct Boot Safe Context:** Use `getSafeStorageContext()` when accessing SharedPreferences to prevent crashes before device unlock.
 6. **F-Droid Compatibility:** Keep dependencies 100% open source. Never embed closed binaries, trackers, or non-FOSS dependencies. Keep `dependenciesInfo.includeInApk = false`.
-7. **R8 Minification & Baseline Profiles:** Release APKs use R8 code and resource shrinking alongside `androidx.profileinstaller` Baseline Profiles, yielding an ultra-compact ~2.2MB APK footprint and accelerated cold starts.
+7. **R8 Minification & Baseline Profiles:** Release APKs use R8 code and resource shrinking alongside `androidx.profileinstaller` Baseline Profiles, yielding an ultra-compact ~2.4MB APK footprint and accelerated cold starts.
 8. **Single-Pass Text Measurements:** Dynamic text resizing (`AutoResizingText`) utilizes single-pass `rememberTextMeasurer` calculations to eliminate measurement flickers and layout thrashing.
 9. **Multi-Language Architecture:** Native per-app locale switching (`LocaleUtils`) supports 7 languages (English, Spanish, German, Russian, Chinese, Hindi, Japanese) integrated with Android 13+ `LocaleManager`.
 
@@ -110,7 +128,7 @@ app/src/main/java/dev/msbs/cyclauncher/
 ## 🐛 Reporting Issues
 
 When filing a bug report in our [GitHub Issues](https://github.com/msbluesnow/Cyclauncher/issues), please ensure you provide the following to help us resolve it quickly:
-1. **App Version**: Always specify the exact version name or build code of the application you are running (e.g. `v1.2.0` or `30`). You can find this in the Settings screen or build config.
+1. **App Version**: Always specify the exact version name or build code of the application you are running (e.g. `v1.3.0` or `31`). You can find this in the Settings screen or build config.
 2. **Detailed Reproducing Steps**: Provide a step-by-step description of what triggers the issue.
 3. **Screen Recording (Highly Recommended)**: We highly prefer that you attach a screen recording/video showing the full process of reproducing the issue from start to finish. Visual context is incredibly helpful for tracing touch coordinates, gestures, and layout states.
 
@@ -165,13 +183,14 @@ Use conventional commit prefixes:
    - **🎬 Media & Showcases**: Video previews, tutorials, and walkthrough clips can be shared in media issues (e.g. [#4](https://github.com/msbluesnow/Cyclauncher/issues/4)).
    - **🌐 Translations**: Create a new resource directory `app/src/main/res/values-<lang_code>/strings.xml` copying keys from `app/src/main/res/values/strings.xml`, translate the values, and submit a PR with prefix `docs(i18n): add <language> translation`.
 
-   All contributors are credited in the project repository and in the upcoming in-app **Contributors** section!
+   All contributors are credited in the project repository and in the in-app **Contributors** dialog!
 
 ### 7. Recognition of Contributors
 We warmly thank all community members who dedicate time to improving Cyclauncher:
 - [@alanpoulain](https://github.com/alanpoulain):
   - PR [#6](https://github.com/msbluesnow/Cyclauncher/pull/6) — Adaptive background dimming and capsule contrast controls foundation.
   - PR [#7](https://github.com/msbluesnow/Cyclauncher/pull/7) — Main screen visibility controls for popular tags and history areas with adaptive full-height layout redistribution.
+  - PR [#8](https://github.com/msbluesnow/Cyclauncher/pull/8) — Resize and move support for the side search widget.
 
 ---
 

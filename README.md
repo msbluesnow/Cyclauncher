@@ -27,7 +27,7 @@
 Cyclauncher is **not just yet another bicycle**. Built entirely with **Jetpack Compose**, it is designed from the ground up for comfortable one-handed navigation and instant app access. Daily workflows are streamlined through an ergonomic side alphabet grid, an alternative rectangular alphabet wheel with inertia physics, chromatic icon color search, interactive tag folders, adaptive Hue Angle Shift theming, and an expandable widget hub.
 
 > [!TIP]
-> **Latest Release (v1.2.0)**: Cyclauncher **v1.2.0** (Build 30) is out! Download the signed release APK directly from [GitHub Releases](https://github.com/msbluesnow/Cyclauncher/releases/tag/v1.2.0) or install via [F-Droid](https://f-droid.org/packages/dev.msbs.cyclauncher/).
+> **Latest Release (v1.3.0)**: Cyclauncher **v1.3.0** (Build 31) is out! Download the signed release APK directly from [GitHub Releases](https://github.com/msbluesnow/Cyclauncher/releases/tag/v1.3.0) or install via [F-Droid](https://f-droid.org/packages/dev.msbs.cyclauncher/).
 
 ## 📽️ Demo Showcases
 
@@ -56,7 +56,7 @@ Cyclauncher is **not just yet another bicycle**. Built entirely with **Jetpack C
 - **Ergonomic One-Handed Layout**: Complete interface mirroring for Left-Handed and Right-Handed use, placing all apps, controls, and search elements within natural thumb reach.
 - **Multi-Modal App Search**: Rapid app navigation via an ergonomic **Side Alphabet Grid** for instant one-handed scrubbing, an alternative **Rectangular Alphabet Wheel** (with inertia physics), a **Chromatic Color Search Palette** to filter apps by primary icon color (Red, Amber, Green, Blue, Purple, Rainbow, Monochrome), or instant **Text Search**.
 - **Tag Folder System & 2D Reordering**: Interactive tag folders with color accents, 2x2 live icon previews, proximity-aware popup menus, **2D drag-to-reorder** for both folder positions and apps within folders, and a sort dialog (by name / app count). Pin tag folders directly alongside favorite apps.
-- **Contextual & Pinned App Shortcuts**: Long-press any app for contextual dynamic and manifest shortcuts with inline pinning, plus themed `CONFIRM_PIN_SHORTCUT` support for PWAs and direct chats — fully integrated across **Favorites**, **Tags**, **Search**, and JSON backups with shaped parent-app mini-badges.
+- **Contextual & Pinned App Shortcuts**: Long-press any app for contextual dynamic and manifest shortcuts with inline pinning, Android 15+ Private Space pinned shortcut support, and themed `CONFIRM_PIN_SHORTCUT` handling for PWAs and direct chats — fully integrated across **Favorites**, **Tags**, **Search**, and JSON backups with shaped parent-app mini-badges.
 - **Highlights Screen & Widgets**: Dedicated home screen panel showing daily app installs and updates overview, with a full **Widgets section** — add, resize, reconfigure, and remove Android widgets via a custom picker with search, expandable accordions, live previews, and an untagged apps drawer.
 - **Private Space & Work Profiles**: Native multi-profile support (Personal, Work, Private Space) with biometric lock/unlock toggles, private app installer shortcuts, and memory-isolated caching.
 - **Character & Symbol Mapping**: Comprehensive custom mapping engine to bind any symbol, emoji (🤗, 🎮...), or international alphabet letter (Cyrillic, Arabic, German/Nordic, Romance) to specific search index buckets (`A`–`Z`, `#`) with instant presets.
@@ -64,8 +64,8 @@ Cyclauncher is **not just yet another bicycle**. Built entirely with **Jetpack C
 - **Interactive Gesture Tutorial**: Guided onboarding overlay teaching launcher gestures (search, notifications, favorites & history management, Highlights navigation) with animated visualizers — 7 steps.
 - **Dynamic Favorites & History Badges**: Organize top apps with intuitive drag-and-drop reordering, and track newly installed or updated apps via subtle visual update badges in history.
 - **AI-Assisted App Tagging**: Fast batch categorization of applications with an external AI tagging workflow (Export → Process via External Prompt → Import) and full JSON backup options.
-- **Deep Theme Customization & Accessibility**: Adaptive **Hue Angle Shift** dynamic wallpaper theming, Echo Icon Theme accent palettes, interactive custom Color Picker, primary text color modes (Black/White) with adaptive wallpaper drop-shadows, customizable shadow colors, opt-in adaptive background dim and capsule contrast sliders (black behind white text, white behind black text) for Search, Highlights and Settings, and an accessibility toggle to disable all animations including cursor blinking.
-- **Ultra-Lightweight & R8 Optimized**: Compiled with R8 minification, resource shrinking, and bundled Baseline Profiles via `androidx.profileinstaller` for instant cold starts and an APK size of only **~2.2MB** (90%+ size reduction from 23MB).
+- **Deep Theme Customization & Accessibility**: Adaptive **Hue Angle Shift** dynamic wallpaper theming, Echo Icon Theme accent palettes, reboot-safe icon pack persistence across Direct Boot unlocks, interactive custom Color Picker, compact App Action Menu layout option, primary text color modes (Black/White) with adaptive wallpaper drop-shadows, customizable shadow colors, opt-in adaptive background dim and capsule contrast sliders (black behind white text, white behind black text) for Search, Highlights and Settings, and an accessibility toggle to disable all animations including modals and cursor blinking.
+- **Ultra-Lightweight & R8 Optimized**: Compiled with R8 minification, resource shrinking, and bundled Baseline Profiles via `androidx.profileinstaller` for instant cold starts and an APK size of only **~2.4MB** (~90% size reduction from 23MB).
 
 ## 🤝 Contributing & Help Wanted
 
@@ -77,7 +77,7 @@ Cyclauncher is an open-source project and warmly welcomes all forms of contribut
 - 🌐 **Translations & Localization** — Help translate Cyclauncher into your native language by contributing a `values-<lang_code>/strings.xml` via Pull Request.
 - 🐛 **Bug Reports & Quality Assurance** — Check out open [Good First Issues](https://github.com/msbluesnow/Cyclauncher/labels/good%20first%20issue) and [Help Wanted](https://github.com/msbluesnow/Cyclauncher/labels/help%20wanted) tickets.
 
-Check out our [CONTRIBUTING.md](CONTRIBUTING.md) for architecture details, code standards, and PR workflows. All contributors are credited here and in the upcoming in-app **Contributors** screen!
+Check out our [CONTRIBUTING.md](CONTRIBUTING.md) for architecture details, code standards, and PR workflows. All contributors are credited here and in the in-app **Contributors** dialog!
 
 ### 👥 Contributors
  
@@ -103,7 +103,7 @@ Thank you to everyone who has contributed to Cyclauncher!
 - **UI Framework**: [Jetpack Compose](https://developer.android.com/jetpack/compose) (Material 3 & Compose BOM)
 - **Build System**: Gradle 9.6.1 + Android Gradle Plugin 9.3.3 (Compile SDK 37, Target SDK 36, Min SDK 24)
 - **Architecture**: MVVM with Kotlin Coroutines & `StateFlow`
-- **Optimization**: R8 code & resource shrinking (~2.2MB APK) with bundled Baseline Profiles (`androidx.profileinstaller`)
+- **Optimization**: R8 code & resource shrinking (~2.4MB APK) with bundled Baseline Profiles (`androidx.profileinstaller`)
 - **Image Loading**: [Coil 3](https://coil-kt.github.io/coil/) with custom asynchronous `AppIconFetcher` & `IconEpochManager`
 - **Graphics**: High-performance custom animations rendered via the low-level Android Canvas API
 - **Code Quality & Docs**: Strict Kotlin code style with comprehensive inline KDoc documentation
@@ -150,7 +150,7 @@ A continuous, unified timeline of completed milestones and planned updates.
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.0.0 Stable Release Milestone</b> — Hardened memory stability, concurrency, full backup/restore, and ergonomic one-handed workflows.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.1.0 Dual Search Widgets &amp; Visual Polish</b> — Dual side-search widgets with drag split, swap, resize, and move controls, updated branding, and unified popup contrast.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.2.0 Stability, Direct Boot &amp; ART Performance</b> — Hardened Direct Boot, multi-profile &amp; widget lifecycles, dynamic wallpaper accent persistence, valid ART Baseline Profiles, and backup/icon-cache reliability.<br>
-<kbd>&nbsp;✓&nbsp;</kbd> <b>App Shortcuts</b> — Contextual long-press app shortcuts, inline pinning, and external <code>CONFIRM_PIN_SHORTCUT</code> support for PWAs and chats with Favorites, Tags &amp; Search integration.<br>
+<kbd>&nbsp;✓&nbsp;</kbd> <b>v1.3.0 App Shortcuts, Compact Menu, Contributors &amp; Holiday Edition</b> — Contextual &amp; pinned app shortcuts (including Android 15+ Private Space and <code>CONFIRM_PIN_SHORTCUT</code>), compact app action menu option, reorganized Settings &amp; in-app Contributors dialog, Direct Boot icon pack persistence, and the temporary seasonal Melting Snowflakes mini-game (through Jan 14).<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>Tag Map</i> — Interactive tag map showing connections between applications and implementing quick tag-based navigation.<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>3D Hex Search Grid</i> — Immersive 3D application navigation styled as a rotatable hexagonal prism.<br>
 

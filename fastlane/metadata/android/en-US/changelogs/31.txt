@@ -1,0 +1,6 @@
+App shortcuts, compact menu, Contributors dialog, icon pack reboot fix, and seasonal mini-game.
+- Contextual and pinned app shortcuts (incl. Private Space) across Favorites, Tags, Search, and backups.
+- Compact app action menu layout and reorganized Settings toggles.
+- In-app Contributors dialog; animation toggle honored across modals.
+- Fixed icon pack reset after reboot and Direct Boot unlock.
+- Temporary New Year Melting Snowflakes mini-game through Jan 14.
