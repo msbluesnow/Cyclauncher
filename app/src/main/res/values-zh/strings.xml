@@ -198,6 +198,16 @@
     <string name="settings_discord_subtitle">加入群聊</string>
     <string name="settings_tribute">赞助支持</string>
     <string name="settings_tribute_subtitle">赞助开发者</string>
+    <string name="settings_contributors">贡献者</string>
+    <string name="settings_contributors_subtitle">项目团队</string>
+    <string name="contributors_dialog_title">贡献者</string>
+    <string name="contributors_dialog_subtitle">感谢每一位参与共建 Cyclauncher 的伙伴</string>
+    <string name="contributors_contribute_button">参与贡献</string>
+    <string name="contributors_open_github_desc">在 GitHub 上打开 %1$s</string>
+    <string name="contributor_role_creator">创建者与维护者</string>
+    <string name="contributor_role_contributor">贡献者</string>
+    <string name="contributor_msbluesnow_desc">Cyclauncher 创建者与主开发者：核心架构、单手交互界面、多种搜索模式、标签文件夹、小部件、应用快捷方式与主题定制。</string>
+    <string name="contributor_alanpoulain_desc">自适应背景暗化与胶囊对比度调节 (PR #6)、主屏幕标签与历史区域显示控制 (PR #7)、侧边搜索小部件调整大小与移动 (PR #8)。</string>
 
     <string name="settings_version">版本 %1$s</string>
 

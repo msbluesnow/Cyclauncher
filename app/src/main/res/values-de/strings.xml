@@ -198,6 +198,16 @@
     <string name="settings_discord_subtitle">Chat Beitreten</string>
     <string name="settings_tribute">Spenden</string>
     <string name="settings_tribute_subtitle">Unterstützen</string>
+    <string name="settings_contributors">Mitwirkende</string>
+    <string name="settings_contributors_subtitle">Projektteam</string>
+    <string name="contributors_dialog_title">Mitwirkende</string>
+    <string name="contributors_dialog_subtitle">Vielen Dank an alle, die Cyclauncher mitgestalten</string>
+    <string name="contributors_contribute_button">Mitwirken</string>
+    <string name="contributors_open_github_desc">%1$s auf GitHub öffnen</string>
+    <string name="contributor_role_creator">Ersteller &amp; Maintainer</string>
+    <string name="contributor_role_contributor">Mitwirkender</string>
+    <string name="contributor_msbluesnow_desc">Ersteller und Hauptentwickler von Cyclauncher: Kernarchitektur, Einhand-UI, Suchmodi, Tag-Ordner, Widgets, App-Shortcuts und Theming.</string>
+    <string name="contributor_alanpoulain_desc">Adaptive Hintergrundabdunklung &amp; Kapselkontrast (PR #6), Sichtbarkeitsoptionen für Tags &amp; Verlauf auf dem Hauptbildschirm (PR #7) sowie Größenänderung &amp; Verschieben des seitlichen Such-Widgets (PR #8).</string>
 
     <string name="settings_version">Version %1$s</string>
 

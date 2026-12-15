@@ -196,6 +196,16 @@
     <string name="settings_discord_subtitle">Наш Чат</string>
     <string name="settings_tribute">Донат</string>
     <string name="settings_tribute_subtitle">Поддержать</string>
+    <string name="settings_contributors">Контрибьюторы</string>
+    <string name="settings_contributors_subtitle">Вклад в проект</string>
+    <string name="contributors_dialog_title">Контрибьюторы</string>
+    <string name="contributors_dialog_subtitle">Спасибо всем, кто помогает развивать Cyclauncher</string>
+    <string name="contributors_contribute_button">Участвовать</string>
+    <string name="contributors_open_github_desc">Открыть %1$s на GitHub</string>
+    <string name="contributor_role_creator">Создатель и мейнтейнер</string>
+    <string name="contributor_role_contributor">Контрибьютор</string>
+    <string name="contributor_msbluesnow_desc">Создатель и главный разработчик Cyclauncher: архитектура, одноручный интерфейс, режимы поиска, папки тегов, виджеты, ярлыки и темизация.</string>
+    <string name="contributor_alanpoulain_desc">Адаптивное затемнение фона и контраст капсул (PR #6), скрытие областей тегов и истории на главном экране (PR #7), изменение размера и перемещение бокового виджета поиска (PR #8).</string>
 
     <string name="settings_version">Версия %1$s</string>
 

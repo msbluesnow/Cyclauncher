@@ -199,6 +199,16 @@
     <string name="settings_discord_subtitle">चैट में शामिल हों</string>
     <string name="settings_tribute">श्रद्धांजलि</string>
     <string name="settings_tribute_subtitle">प्रायोजक</string>
+    <string name="settings_contributors">योगदानकर्ता</string>
+    <string name="settings_contributors_subtitle">प्रोजेक्ट टीम</string>
+    <string name="contributors_dialog_title">योगदानकर्ता</string>
+    <string name="contributors_dialog_subtitle">Cyclauncher को बेहतर बनाने वाले सभी लोगों का धन्यवाद</string>
+    <string name="contributors_contribute_button">योगदान करें</string>
+    <string name="contributors_open_github_desc">GitHub पर %1$s खोलें</string>
+    <string name="contributor_role_creator">निर्माता और मेंटेनर</string>
+    <string name="contributor_role_contributor">योगदानकर्ता</string>
+    <string name="contributor_msbluesnow_desc">Cyclauncher के निर्माता और मुख्य डेवलपर: कोर आर्किटेक्चर, वन-हैंडेड UI, खोज मोड, टैग फ़ोल्डर, विजेट, ऐप शॉर्टकट और थीमिंग।</string>
+    <string name="contributor_alanpoulain_desc">एडैप्टिव बैकग्राउंड डिम और कैप्सूल कंट्रास्ट (PR #6), मुख्य स्क्रीन पर टैग और इतिहास दिखाने/छिपाने के विकल्प (PR #7), और साइड सर्च विजेट का आकार बदलना व स्थानांतरित करना (PR #8)।</string>
 
     <string name="settings_version">संस्करण %1$s</string>
 

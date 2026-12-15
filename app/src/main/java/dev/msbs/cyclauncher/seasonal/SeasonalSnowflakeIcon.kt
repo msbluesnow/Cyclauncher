@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -72,9 +72,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.msbs.cyclauncher.HandSide
 import dev.msbs.cyclauncher.R
+import dev.msbs.cyclauncher.ui.components.AppModalDialog
 import dev.msbs.cyclauncher.ui.components.TouchMarqueeText
 import dev.msbs.cyclauncher.ui.components.rememberClampedPopupOffset
 import dev.msbs.cyclauncher.ui.theme.AccentColor
+import dev.msbs.cyclauncher.ui.theme.LocalAnimationsEnabled
 import dev.msbs.cyclauncher.ui.theme.LocalShadowSettings
 import dev.msbs.cyclauncher.ui.theme.PopupTheme
 import dev.msbs.cyclauncher.ui.theme.PrimaryTextColor
@@ -255,6 +257,8 @@ fun ShimmeringSnowflakeIcon(
     playLaunchSpin: Boolean = false
 ) {
     val shadowSettings = LocalShadowSettings.current
+    val animationsEnabled = LocalAnimationsEnabled.current
+    val effectiveAnimating = isAnimating && animationsEnabled
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var isResumed by remember {
@@ -275,8 +279,8 @@ fun ShimmeringSnowflakeIcon(
     var phaseDeg by remember { mutableFloatStateOf(0f) }
     var spinRotationRad by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isAnimating, isResumed) {
-        if (!isAnimating || !isResumed) return@LaunchedEffect
+    LaunchedEffect(effectiveAnimating, isResumed) {
+        if (!effectiveAnimating || !isResumed) return@LaunchedEffect
         val direction = SeasonalWinterPrefs.shimmerDirection
         var lastNanos = 0L
         while (true) {
@@ -290,8 +294,12 @@ fun ShimmeringSnowflakeIcon(
         }
     }
 
-    LaunchedEffect(playLaunchSpin, isAnimating, isResumed) {
-        if (!playLaunchSpin || !isAnimating || !isResumed) return@LaunchedEffect
+    LaunchedEffect(playLaunchSpin, effectiveAnimating, isResumed) {
+        if (!effectiveAnimating) {
+            spinRotationRad = 0f
+            return@LaunchedEffect
+        }
+        if (!playLaunchSpin || !isResumed) return@LaunchedEffect
         if (!SeasonalWinterPrefs.tryStartLaunchSpin()) return@LaunchedEffect
         val direction = SeasonalWinterPrefs.shimmerDirection
         val totalTurnsRad = 4f * PI.toFloat() * direction
@@ -399,6 +407,7 @@ fun SeasonalRulesVisualGuide(
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val animationsEnabled = LocalAnimationsEnabled.current
     var isResumed by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
@@ -415,7 +424,11 @@ fun SeasonalRulesVisualGuide(
     }
 
     var animTimeSec by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(isResumed) {
+    LaunchedEffect(isResumed, animationsEnabled) {
+        if (!animationsEnabled) {
+            animTimeSec = 0f
+            return@LaunchedEffect
+        }
         if (!isResumed) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
@@ -633,86 +646,101 @@ fun SeasonalSnowflakeIntroDialog(
     onDismiss: () -> Unit
 ) {
     val dialogShape = RoundedCornerShape(20.dp)
-    AlertDialog(
+    AppModalDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.border(1.dp, popupTheme.borderColor, dialogShape),
-        shape = dialogShape,
-        containerColor = popupTheme.solidBackgroundColor,
-        tonalElevation = 0.dp,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                ShimmeringSnowflakeIcon(
-                    size = 32.dp,
-                    isAnimating = true,
-                    showShadows = showShadows,
-                    primaryTextColor = primaryTextColor
-                )
-                Column {
-                    Text(
-                        text = stringResource(R.string.seasonal_game_title),
-                        color = popupTheme.contentColor,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
+        usePlatformDefaultWidth = false
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.88f)
+                .widthIn(max = 360.dp)
+                .clip(dialogShape)
+                .background(popupTheme.solidBackgroundColor)
+                .border(1.dp, popupTheme.borderColor, dialogShape)
+                .padding(24.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ShimmeringSnowflakeIcon(
+                        size = 32.dp,
+                        isAnimating = true,
+                        showShadows = showShadows,
+                        primaryTextColor = primaryTextColor
                     )
-                    if (bestScore > 0) {
+                    Column {
                         Text(
-                            text = stringResource(R.string.seasonal_settings_best, bestScore),
-                            color = accentColor.color,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            text = stringResource(R.string.seasonal_game_title),
+                            color = popupTheme.contentColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 18.sp
+                        )
+                        if (bestScore > 0) {
+                            Text(
+                                text = stringResource(R.string.seasonal_settings_best, bestScore),
+                                color = accentColor.color,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SeasonalRulesVisualGuide(
+                        contentColor = popupTheme.contentColor,
+                        surfaceColor = popupTheme.contentColor.copy(alpha = 0.06f),
+                        borderColor = popupTheme.borderColor
+                    )
+                    Text(
+                        text = stringResource(R.string.seasonal_intro_desc),
+                        color = popupTheme.secondaryContentColor,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            onHide()
+                            onDismiss()
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.seasonal_action_dont_show),
+                            color = popupTheme.secondaryContentColor
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            onDismiss()
+                            onPlay()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = accentColor.color),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.seasonal_action_play),
+                            color = buttonTextColor.color,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SeasonalRulesVisualGuide(
-                    contentColor = popupTheme.contentColor,
-                    surfaceColor = popupTheme.contentColor.copy(alpha = 0.06f),
-                    borderColor = popupTheme.borderColor
-                )
-                Text(
-                    text = stringResource(R.string.seasonal_intro_desc),
-                    color = popupTheme.secondaryContentColor,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onDismiss()
-                    onPlay()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor.color),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.seasonal_action_play),
-                    color = buttonTextColor.color,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    onHide()
-                    onDismiss()
-                }
-            ) {
-                Text(
-                    text = stringResource(R.string.seasonal_action_dont_show),
-                    color = popupTheme.secondaryContentColor
-                )
-            }
         }
-    )
+    }
 }
 
 /**

@@ -12,6 +12,7 @@ import dev.msbs.cyclauncher.ui.theme.PrimaryTextColor
 import dev.msbs.cyclauncher.icons.IconPackInfo
 import dev.msbs.cyclauncher.icons.IconPackManager
 import dev.msbs.cyclauncher.ui.components.AppDropdownMenu
+import dev.msbs.cyclauncher.ui.components.ContributorsDialog
 import dev.msbs.cyclauncher.ui.components.KeepAndroidOpenBanner
 import dev.msbs.cyclauncher.ui.components.KeepAndroidOpenDialog
 import dev.msbs.cyclauncher.seasonal.SeasonalGameSettingsCard
@@ -148,6 +149,7 @@ fun SettingsScreen(
     var showCharacterMappingScreen by remember { mutableStateOf(false) }
     var showIconPackDialog by remember { mutableStateOf(false) }
     var showKeepAndroidOpenDialog by remember { mutableStateOf(false) }
+    var showContributorsDialog by remember { mutableStateOf(false) }
     var showAccentColorDialog by remember { mutableStateOf(false) }
     var isRelaunching by remember { mutableStateOf(false) }
 
@@ -158,6 +160,7 @@ fun SettingsScreen(
             showIconPackDialog = false
             showDefaultLauncherDialog = false
             showKeepAndroidOpenDialog = false
+            showContributorsDialog = false
             showAccentColorDialog = false
             pendingDefaultLauncherResult = false
         }
@@ -442,6 +445,7 @@ fun SettingsScreen(
                             shadow = shadow,
                             onGitHubClick = { viewModel.openGitHubPage() },
                             onDiscordClick = { viewModel.openDiscordPage() },
+                            onContributorsClick = { showContributorsDialog = true },
                             onSupportClick = { viewModel.openSupportPage() }
                         )
                     }
@@ -497,6 +501,17 @@ fun SettingsScreen(
             accentColor = accentColor,
             onDismiss = { showKeepAndroidOpenDialog = false },
             onOpenWebsite = { viewModel.openKeepAndroidOpenPage() }
+        )
+    }
+
+    if (showContributorsDialog) {
+        ContributorsDialog(
+            popupTheme = popupTheme,
+            accentColor = accentColor,
+            buttonTextColor = buttonTextColor,
+            onOpenProfile = { viewModel.openGitHubProfile(it) },
+            onOpenContribute = { viewModel.openContributePage() },
+            onDismiss = { showContributorsDialog = false }
         )
     }
 
@@ -2266,7 +2281,7 @@ private fun BackupAndTagsSection(
 }
 
 /**
- * Section for Support & Community buttons (GitHub, Discord, Tribute).
+ * Section for Support & Community buttons (GitHub, Discord, Contributors, Tribute).
  */
 @Composable
 private fun SupportAndCommunitySection(
@@ -2277,6 +2292,7 @@ private fun SupportAndCommunitySection(
     shadow: Shadow?,
     onGitHubClick: () -> Unit,
     onDiscordClick: () -> Unit,
+    onContributorsClick: () -> Unit,
     onSupportClick: () -> Unit
 ) {
     Column(
@@ -2311,7 +2327,7 @@ private fun SupportAndCommunitySection(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             CommunityButton(
                 title = stringResource(R.string.settings_github),
@@ -2338,6 +2354,20 @@ private fun SupportAndCommunitySection(
                 shadowColorOverride = shadowColorOverride,
                 isHighlight = false,
                 onClick = onDiscordClick,
+                modifier = Modifier.weight(1f)
+            )
+
+            CommunityButton(
+                title = stringResource(R.string.settings_contributors),
+                subtitle = stringResource(R.string.settings_contributors_subtitle),
+                icon = Icons.Outlined.Groups,
+                accentColor = accentColor,
+                primaryTextColor = primaryTextColor,
+                shadow = shadow,
+                showShadows = showShadows,
+                shadowColorOverride = shadowColorOverride,
+                isHighlight = false,
+                onClick = onContributorsClick,
                 modifier = Modifier.weight(1f)
             )
 
@@ -2433,7 +2463,7 @@ private fun CommunityButton(
                 indication = null,
                 onClick = onClick
             )
-            .padding(vertical = 12.dp, horizontal = 8.dp),
+            .padding(vertical = 10.dp, horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -2442,7 +2472,7 @@ private fun CommunityButton(
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .background(
                         if (isHighlight) accentColor.color.copy(alpha = 0.2f) else primaryTextColor.color.copy(
@@ -2455,20 +2485,20 @@ private fun CommunityButton(
                     imageVector = icon,
                     contentDescription = title,
                     tint = iconTint,
-                    size = 18.dp,
+                    size = 17.dp,
                     showShadows = showShadows,
                     primaryTextColor = primaryTextColor,
                     shadowColorOverride = shadowColorOverride
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             TouchMarqueeText(
                 text = title,
                 color = titleColor,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
+                fontSize = 11.5.sp,
                 style = TextStyle(shadow = shadow),
                 textAlign = TextAlign.Center,
                 interactionSource = interactionSource
@@ -2479,7 +2509,7 @@ private fun CommunityButton(
             TouchMarqueeText(
                 text = subtitle,
                 color = primaryTextColor.color.copy(alpha = if (isHighlight) 0.85f else 0.55f),
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 style = TextStyle(shadow = shadow),
                 textAlign = TextAlign.Center,
                 interactionSource = interactionSource

@@ -199,6 +199,16 @@
     <string name="settings_discord_subtitle">チャットに参加</string>
     <string name="settings_tribute">スポンサー</string>
     <string name="settings_tribute_subtitle">支援する</string>
+    <string name="settings_contributors">貢献者</string>
+    <string name="settings_contributors_subtitle">開発メンバー</string>
+    <string name="contributors_dialog_title">貢献者</string>
+    <string name="contributors_dialog_subtitle">Cyclauncherの開発に協力してくれた皆さんに感謝します</string>
+    <string name="contributors_contribute_button">貢献する</string>
+    <string name="contributors_open_github_desc">GitHubで%1$sを開く</string>
+    <string name="contributor_role_creator">作成者・メンテナー</string>
+    <string name="contributor_role_contributor">コントリビューター</string>
+    <string name="contributor_msbluesnow_desc">Cyclauncherの作成者・リード開発者：コア設計、片手操作UI、検索モード、タグフォルダ、ウィジェット、アプリショートカット、テーマ機能。</string>
+    <string name="contributor_alanpoulain_desc">アダプティブ背景減光とカプセルコントラスト設定 (PR #6)、メイン画面のタグ・履歴表示切替 (PR #7)、サイド検索ウィジェットのサイズ変更と移動 (PR #8)。</string>
 
     <string name="settings_version">バージョン %1$s</string>
 

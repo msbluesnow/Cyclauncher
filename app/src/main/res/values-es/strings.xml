@@ -198,6 +198,16 @@
     <string name="settings_discord_subtitle">Unirse al Chat</string>
     <string name="settings_tribute">Donar</string>
     <string name="settings_tribute_subtitle">Patrocinar</string>
+    <string name="settings_contributors">Colaboradores</string>
+    <string name="settings_contributors_subtitle">Equipo</string>
+    <string name="contributors_dialog_title">Colaboradores</string>
+    <string name="contributors_dialog_subtitle">Gracias a quienes ayudan a construir Cyclauncher</string>
+    <string name="contributors_contribute_button">Colaborar</string>
+    <string name="contributors_open_github_desc">Abrir %1$s en GitHub</string>
+    <string name="contributor_role_creator">Creador y mantenedor</string>
+    <string name="contributor_role_contributor">Colaborador</string>
+    <string name="contributor_msbluesnow_desc">Creador y desarrollador principal de Cyclauncher: arquitectura base, interfaz a una mano, modos de búsqueda, carpetas de etiquetas, widgets, accesos directos y temas.</string>
+    <string name="contributor_alanpoulain_desc">Oscurecimiento adaptativo del fondo y contraste de cápsulas (PR #6), visibilidad de etiquetas e historial en la pantalla principal (PR #7) y redimensionar y mover el widget de búsqueda lateral (PR #8).</string>
 
     <string name="settings_version">Versión %1$s</string>
 

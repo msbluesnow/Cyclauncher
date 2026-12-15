@@ -15,6 +15,9 @@ import dev.msbs.cyclauncher.ui.theme.LocalPopupTheme
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +31,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -778,6 +783,66 @@ fun AppDropdownMenu(
                             .verticalScroll(scrollState),
                         content = content
                     )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Modal dialog wrapper that respects [LocalAnimationsEnabled].
+ * Uses standard platform [Dialog] when animations are enabled, and renders an instant
+ * full-screen dimmed [Popup] (zero enter/exit window transitions) when animations are disabled.
+ */
+@Composable
+fun AppModalDialog(
+    onDismissRequest: () -> Unit,
+    animationsEnabled: Boolean = LocalAnimationsEnabled.current,
+    usePlatformDefaultWidth: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    if (animationsEnabled) {
+        Dialog(
+            onDismissRequest = onDismissRequest,
+            properties = DialogProperties(usePlatformDefaultWidth = usePlatformDefaultWidth),
+            content = content
+        )
+    } else {
+        Popup(
+            alignment = Alignment.Center,
+            onDismissRequest = onDismissRequest,
+            properties = PopupProperties(
+                focusable = true,
+                dismissOnBackPress = true,
+                dismissOnClickOutside = false,
+                clippingEnabled = false
+            )
+        ) {
+            val backdropInteraction = remember { MutableInteractionSource() }
+            val contentInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        interactionSource = backdropInteraction,
+                        indication = null,
+                        onClick = onDismissRequest
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .clickable(
+                            interactionSource = contentInteraction,
+                            indication = null,
+                            onClick = {}
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    content()
                 }
             }
         }

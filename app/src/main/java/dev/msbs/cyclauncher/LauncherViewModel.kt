@@ -3001,6 +3001,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openDiscordPage() = openUrl("https://discord.gg/Zw4EBe92Qn")
     fun openKeepAndroidOpenPage() = openUrl("https://keepandroidopen.org/")
 
+    fun openGitHubProfile(username: String) {
+        val clean = username.trim().removePrefix("@")
+        if (clean.matches(Regex("^[A-Za-z0-9-]+$"))) {
+            openUrl("https://github.com/$clean")
+        }
+    }
+
+    fun openContributePage() = openUrl("https://github.com/msbluesnow/Cyclauncher/blob/master/CONTRIBUTING.md")
+
     private fun openUrl(url: String) {
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
