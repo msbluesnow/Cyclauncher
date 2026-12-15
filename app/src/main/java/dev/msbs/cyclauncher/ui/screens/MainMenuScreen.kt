@@ -2,6 +2,10 @@ package dev.msbs.cyclauncher.ui.screens
 
 import dev.msbs.cyclauncher.LauncherViewModel
 import dev.msbs.cyclauncher.HandSide
+import dev.msbs.cyclauncher.seasonal.FavoritesSeasonalActionMenu
+import dev.msbs.cyclauncher.seasonal.SeasonalSnowflakeIntroDialog
+import dev.msbs.cyclauncher.seasonal.SeasonalWinterPrefs
+import dev.msbs.cyclauncher.seasonal.ShimmeringSnowflakeIcon
 import dev.msbs.cyclauncher.model.AppInfo
 import dev.msbs.cyclauncher.model.FavoriteItem
 import dev.msbs.cyclauncher.model.Tag
@@ -23,6 +27,7 @@ import dev.msbs.cyclauncher.ui.components.SwipeDownOverlayState
 import dev.msbs.cyclauncher.ui.components.SwipeDownTarget
 import dev.msbs.cyclauncher.ui.components.resolveSwipeDownTarget
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -102,7 +107,8 @@ fun MainMenuScreen(
     onOpenQuickSettings: () -> Unit = {},
     onSettingsClick: () -> Unit,
     onOpenHighlightScreen: () -> Unit = {},
-    onEditTag: (Tag) -> Unit = {}
+    onEditTag: (Tag) -> Unit = {},
+    onOpenWinterGame: () -> Unit = {}
 ) {
     val favoriteItems by viewModel.favoriteItems.collectAsState()
     val history by viewModel.historyApps.collectAsState()
@@ -117,6 +123,11 @@ fun MainMenuScreen(
     val monochromeTags by viewModel.monochromeTags.collectAsState()
     val showTagsArea by viewModel.showTagsArea.collectAsState()
     val showHistoryArea by viewModel.showHistoryArea.collectAsState()
+    val buttonTextColor by viewModel.buttonTextColor.collectAsState()
+    val context = LocalContext.current
+    val isSnowflakeHidden by SeasonalWinterPrefs.isSnowflakeHidden.collectAsState()
+    val bestWinterScore by SeasonalWinterPrefs.bestScore.collectAsState()
+    val showSeasonalSnowflake = SeasonalWinterPrefs.shouldShowHomeSnowflake(isSnowflakeHidden)
     val historyColorFilter = remember(monochromeHistory, primaryTextColor) {
         if (monochromeHistory) {
             androidx.compose.ui.graphics.ColorFilter.colorMatrix(
@@ -132,6 +143,8 @@ fun MainMenuScreen(
     var selectedTagSectionMenuOffset by remember { mutableStateOf<Offset?>(null) }
     var selectedTagSortPopupOffset by remember { mutableStateOf<Offset?>(null) }
     var selectedHistoryMenuOffset by remember { mutableStateOf<Offset?>(null) }
+    var selectedFavoritesMenuOffset by remember { mutableStateOf<Offset?>(null) }
+    var showSeasonalIntroDialog by remember { mutableStateOf(false) }
     var isTagPopupEditMode by remember { mutableStateOf(false) }
     var swipeDownOverlayState by remember { mutableStateOf<SwipeDownOverlayState?>(null) }
 
@@ -153,6 +166,8 @@ fun MainMenuScreen(
             selectedTagSectionMenuOffset = null
             selectedTagSortPopupOffset = null
             selectedHistoryMenuOffset = null
+            selectedFavoritesMenuOffset = null
+            showSeasonalIntroDialog = false
             isTagPopupEditMode = false
             swipeDownOverlayState = null
         }
@@ -168,6 +183,8 @@ fun MainMenuScreen(
             selectedTagSectionMenuOffset = null
             selectedTagSortPopupOffset = null
             selectedHistoryMenuOffset = null
+            selectedFavoritesMenuOffset = null
+            showSeasonalIntroDialog = false
             isTagPopupEditMode = false
             swipeDownOverlayState = null
         }
@@ -188,6 +205,8 @@ fun MainMenuScreen(
                 selectedTagSectionMenuOffset = null
                 selectedTagSortPopupOffset = null
                 selectedHistoryMenuOffset = null
+                selectedFavoritesMenuOffset = null
+                showSeasonalIntroDialog = false
                 isTagPopupEditMode = false
                 swipeDownOverlayState = null
             }
@@ -208,6 +227,8 @@ fun MainMenuScreen(
             selectedTagSectionMenuOffset = null
             selectedTagSortPopupOffset = null
             selectedHistoryMenuOffset = null
+            selectedFavoritesMenuOffset = null
+            showSeasonalIntroDialog = false
             isTagPopupEditMode = false
             swipeDownOverlayState = null
         }
@@ -265,7 +286,7 @@ fun MainMenuScreen(
     }
 
     val isAnyEditMode =
-        isReorderMode || isHistoryEditMode || isTagFolderReorderMode || selectedTagForPopup != null || selectedTagForMenu != null || selectedTagSectionMenuOffset != null || selectedTagSortPopupOffset != null || selectedHistoryMenuOffset != null
+        isReorderMode || isHistoryEditMode || isTagFolderReorderMode || selectedTagForPopup != null || selectedTagForMenu != null || selectedTagSectionMenuOffset != null || selectedTagSortPopupOffset != null || selectedHistoryMenuOffset != null || selectedFavoritesMenuOffset != null || showSeasonalIntroDialog
     val currentOnSettingsClick by rememberUpdatedState(onSettingsClick)
     val currentOnSwipeDown by rememberUpdatedState(onSwipeDown)
     val currentOnOpenQuickSettings by rememberUpdatedState(onOpenQuickSettings)
@@ -450,7 +471,18 @@ fun MainMenuScreen(
                     },
                     onSettingsClick = safeOnSettingsClick,
                     isActive = isActive,
-                    isActionMenuOpen = isActionMenuOpen || isAnyEditMode
+                    isActionMenuOpen = isActionMenuOpen || isAnyEditMode,
+                    showSeasonalSnowflake = showSeasonalSnowflake,
+                    onSnowflakeTap = {
+                        markItemAction()
+                        selectedFavoritesMenuOffset = null
+                        showSeasonalIntroDialog = true
+                    },
+                    onSnowflakeLongPress = { offset ->
+                        markItemAction()
+                        showSeasonalIntroDialog = false
+                        selectedFavoritesMenuOffset = offset
+                    }
                 )
             }
 
@@ -539,6 +571,45 @@ fun MainMenuScreen(
                 accentColor = accentColor,
                 primaryTextColor = primaryTextColor,
                 popupTheme = popupTheme
+            )
+        }
+
+        selectedFavoritesMenuOffset?.let { offset ->
+            FavoritesSeasonalActionMenu(
+                offset = offset,
+                handSide = handSide,
+                accentColor = accentColor,
+                primaryTextColor = primaryTextColor,
+                popupTheme = popupTheme,
+                showShadows = showShadows,
+                onDismiss = { selectedFavoritesMenuOffset = null },
+                onEditFavorites = {
+                    selectedFavoritesMenuOffset = null
+                    markItemAction()
+                    isReorderMode = true
+                },
+                onPlay = {
+                    selectedFavoritesMenuOffset = null
+                    onOpenWinterGame()
+                },
+                onHide = {
+                    selectedFavoritesMenuOffset = null
+                    SeasonalWinterPrefs.setSnowflakeHidden(context, true)
+                }
+            )
+        }
+
+        if (showSeasonalIntroDialog) {
+            SeasonalSnowflakeIntroDialog(
+                bestScore = bestWinterScore,
+                accentColor = accentColor,
+                buttonTextColor = buttonTextColor,
+                popupTheme = popupTheme,
+                primaryTextColor = primaryTextColor,
+                showShadows = showShadows,
+                onPlay = onOpenWinterGame,
+                onHide = { SeasonalWinterPrefs.setSnowflakeHidden(context, true) },
+                onDismiss = { showSeasonalIntroDialog = false }
             )
         }
 
@@ -1585,7 +1656,10 @@ private fun FavoritesSection(
     isActive: Boolean,
     isActionMenuOpen: Boolean = false,
     monochromeFavorites: Boolean = false,
-    monochromeTags: Boolean = false
+    monochromeTags: Boolean = false,
+    showSeasonalSnowflake: Boolean = false,
+    onSnowflakeTap: () -> Unit = {},
+    onSnowflakeLongPress: (Offset) -> Unit = {}
 ) {
     val shadow = primaryTextColor.getShadow(showShadows, LocalShadowSettings.current.shadowColorOverride)
     val favoriteColorFilter = remember(monochromeFavorites) {
@@ -2121,21 +2195,33 @@ private fun FavoritesSection(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            var favIconPosition by remember { mutableStateOf(Offset.Zero) }
+            val currentOnSnowflakeTap by rememberUpdatedState(onSnowflakeTap)
+            val currentOnSnowflakeLongPress by rememberUpdatedState(onSnowflakeLongPress)
+
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .pointerInput(isReorderMode) {
+                    .onGloballyPositioned { favIconPosition = it.positionInRoot() }
+                    .pointerInput(isReorderMode, showSeasonalSnowflake) {
                         detectTapGestures(
-                            onLongPress = {
+                            onLongPress = { localOffset ->
                                 if (!isReorderMode) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    currentSetReorderMode(true)
+                                    if (showSeasonalSnowflake) {
+                                        currentOnSnowflakeLongPress(favIconPosition + localOffset)
+                                    } else {
+                                        currentSetReorderMode(true)
+                                    }
                                 }
                             },
                             onTap = {
                                 if (isReorderMode) {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     currentSetReorderMode(false)
+                                } else if (showSeasonalSnowflake) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    currentOnSnowflakeTap()
                                 }
                             }
                         )
@@ -2162,6 +2248,14 @@ private fun FavoritesSection(
                             modifier = Modifier.size(24.dp)
                         )
                     }
+                } else if (showSeasonalSnowflake) {
+                    ShimmeringSnowflakeIcon(
+                        size = 26.dp,
+                        isAnimating = isActive && !isActionMenuOpen,
+                        showShadows = showShadows,
+                        primaryTextColor = primaryTextColor,
+                        playLaunchSpin = true
+                    )
                 } else {
                     Text(
                         text = "★",

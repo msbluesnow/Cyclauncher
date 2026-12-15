@@ -450,4 +450,27 @@
     <string name="toast_shortcut_unavailable">Ярлык недоступен</string>
     <string name="toast_shortcut_unlock_device">Разблокируйте устройство, чтобы открыть ярлык</string>
     <string name="toast_shortcut_profile_paused">Включите профиль, чтобы открыть ярлык</string>
+    <!-- Seasonal Winter Mini-Game (temporary) -->
+    <string name="seasonal_game_title">Таяние снежинок</string>
+    <string name="seasonal_intro_desc">Небольшая новогодняя мини-игра! Ловите снежинки цвета огонька, уклоняйтесь от остальных и собирайте радужные снежинки ради дополнительной жизни и замедления времени. Снежинку всегда можно скрыть, а игра останется внизу Настроек.</string>
+    <string name="seasonal_action_play">Играть</string>
+    <string name="seasonal_action_dont_show">Больше не показывать</string>
+    <string name="seasonal_action_hide">Скрыть игру</string>
+    <string name="seasonal_action_restore">Вернуть снежинку на главный экран</string>
+    <string name="seasonal_favorites_menu_title">Избранное</string>
+    <string name="seasonal_favorites_edit">Редактировать избранное</string>
+    <string name="seasonal_settings_subtitle">Новогодняя мини-игра</string>
+    <string name="seasonal_settings_best">Рекорд: %1$d</string>
+    <string name="seasonal_hud_best">Рекорд: %1$d</string>
+    <string name="seasonal_ready_rules">Двигайте огонёк пальцем.\nЛовите снежинки своего цвета и избегайте чужих.\nРадужная снежинка даёт +1 жизнь и замедление.</string>
+    <string name="seasonal_game_start">Начать</string>
+    <string name="seasonal_game_pause">Пауза</string>
+    <string name="seasonal_game_paused_title">Пауза</string>
+    <string name="seasonal_game_resume">Продолжить</string>
+    <string name="seasonal_game_exit">Выйти</string>
+    <string name="seasonal_game_over_title">Игра окончена</string>
+    <string name="seasonal_game_over_wrong_color">Снежинка другого цвета</string>
+    <string name="seasonal_game_over_no_lives">Закончились жизни</string>
+    <string name="seasonal_new_best">Новый рекорд!</string>
+    <string name="seasonal_game_play_again">Играть снова</string>
 </resources>

@@ -18,6 +18,8 @@ import dev.msbs.cyclauncher.ui.components.TagSelectionDialog
 import dev.msbs.cyclauncher.ui.components.ScreenScrim
 import dev.msbs.cyclauncher.ui.components.TutorialOverlay
 import dev.msbs.cyclauncher.ui.components.clearWidgetPreviewBitmapCache
+import dev.msbs.cyclauncher.seasonal.SeasonalWinterPrefs
+import dev.msbs.cyclauncher.seasonal.WinterFlameGameOverlay
 import dev.msbs.cyclauncher.ui.screens.HighlightScreen
 import dev.msbs.cyclauncher.ui.screens.MainMenuScreen
 import dev.msbs.cyclauncher.ui.screens.SearchScreen
@@ -73,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -353,8 +356,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             CyclauncherTheme {
                 LauncherCompositionLocals(viewModel) {
+                    LaunchedEffect(Unit) {
+                        SeasonalWinterPrefs.ensureInitialized(applicationContext)
+                    }
+                    var isWinterGameOpen by remember { mutableStateOf(false) }
+
                     StatusBarController(
                         viewModel = viewModel,
+                        forceDarkBackdrop = isWinterGameOpen,
                         onUpdateStatusBar = ::updateStatusBarVisibility,
                         onApplySystemBarStyle = ::applySystemBarStyle
                     )
@@ -391,6 +400,7 @@ class MainActivity : ComponentActivity() {
                         viewModel.resetRequest.collect {
                             dismissTransientDialogs()
                             isHighlightScreenVisible = false
+                            isWinterGameOpen = false
                             if (horizontalPagerState.currentPage != 0 ||
                                 horizontalPagerState.targetPage != 0 ||
                                 horizontalPagerState.currentPageOffsetFraction != 0f
@@ -406,7 +416,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    BackHandler(enabled = isHighlightScreenVisible) {
+                    BackHandler(enabled = isWinterGameOpen) {
+                        isWinterGameOpen = false
+                    }
+
+                    BackHandler(enabled = isHighlightScreenVisible && !isWinterGameOpen) {
                         isHighlightScreenVisible = false
                     }
 
@@ -423,7 +437,8 @@ class MainActivity : ComponentActivity() {
                             verticalPagerState.currentPage == 0 &&
                             horizontalPagerState.targetPage == 0 &&
                             verticalPagerState.targetPage == 0 &&
-                            !isHighlightScreenVisible
+                            !isHighlightScreenVisible &&
+                            !isWinterGameOpen
                         }
                     }
 
@@ -482,14 +497,19 @@ class MainActivity : ComponentActivity() {
                         color = Color.Transparent
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            ScreenScrimLayer(viewModel = viewModel)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = if (isWinterGameOpen) 0f else 1f }
+                            ) {
+                                ScreenScrimLayer(viewModel = viewModel)
 
-                            HorizontalPager(
-                                state = horizontalPagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = 0,
-                                userScrollEnabled = false
-                            ) { hIndex ->
+                                HorizontalPager(
+                                    state = horizontalPagerState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    beyondViewportPageCount = 0,
+                                    userScrollEnabled = false
+                                ) { hIndex ->
                                 if (hIndex == 0) {
                                     VerticalPager(
                                         state = verticalPagerState,
@@ -557,7 +577,8 @@ class MainActivity : ComponentActivity() {
                                                         onOpenHighlightScreen = {
                                                             isHighlightScreenVisible = true
                                                         },
-                                                        onEditTag = { tag -> tagToEditForDialog = tag }
+                                                        onEditTag = { tag -> tagToEditForDialog = tag },
+                                                        onOpenWinterGame = { isWinterGameOpen = true }
                                                     )
                                                 }
                                             }
@@ -585,12 +606,26 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     SettingsScreen(
                                         viewModel = viewModel,
-                                        enabled = isSettingsActive,
+                                        enabled = isSettingsActive && !isWinterGameOpen,
                                         onBack = {
                                             scope.launch { horizontalPagerState.scrollToPageCompat(0, animationsEnabled, fastAnimSpec) }
-                                        }
+                                        },
+                                        onOpenWinterGame = { isWinterGameOpen = true }
                                     )
                                 }
+                            }
+                            }
+
+                            if (isWinterGameOpen) {
+                                val gameHandSide by viewModel.handSide.collectAsState()
+                                val gameAccentColor by viewModel.accentColor.collectAsState()
+                                val gameButtonTextColor by viewModel.buttonTextColor.collectAsState()
+                                WinterFlameGameOverlay(
+                                    handSide = gameHandSide,
+                                    accentColor = gameAccentColor,
+                                    buttonTextColor = gameButtonTextColor,
+                                    onClose = { isWinterGameOpen = false }
+                                )
                             }
 
                             LauncherDialogOverlays(
@@ -1697,6 +1732,7 @@ private fun LauncherCompositionLocals(
 @Composable
 private fun StatusBarController(
     viewModel: LauncherViewModel,
+    forceDarkBackdrop: Boolean = false,
     onUpdateStatusBar: (Boolean) -> Unit,
     onApplySystemBarStyle: (Boolean) -> Unit
 ) {
@@ -1704,7 +1740,13 @@ private fun StatusBarController(
     val isWallpaperDark by viewModel.isWallpaperDark.collectAsState()
     val screenScrimAlpha by viewModel.screenScrimAlpha.collectAsState()
     val screenScrimIsDark by viewModel.screenScrimIsDark.collectAsState()
-    val isDarkBackdrop = if (screenScrimAlpha >= 0.45f) screenScrimIsDark else isWallpaperDark
+    val isDarkBackdrop = if (forceDarkBackdrop) {
+        true
+    } else if (screenScrimAlpha >= 0.45f) {
+        screenScrimIsDark
+    } else {
+        isWallpaperDark
+    }
     val currentHideStatusBar by rememberUpdatedState(hideStatusBar)
     val currentOnUpdate by rememberUpdatedState(onUpdateStatusBar)
     val currentOnApplyStyle by rememberUpdatedState(onApplySystemBarStyle)

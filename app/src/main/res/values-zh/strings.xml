@@ -452,4 +452,27 @@
     <string name="toast_shortcut_unavailable">快捷方式不可用</string>
     <string name="toast_shortcut_unlock_device">请解锁设备以打开快捷方式</string>
     <string name="toast_shortcut_profile_paused">请开启工作/隐私资料以打开快捷方式</string>
+    <!-- Seasonal Winter Mini-Game (temporary) -->
+    <string name="seasonal_game_title">雪花消融</string>
+    <string name="seasonal_intro_desc">一个轻巧的节日迷你游戏！接住与火焰同色的雪花，躲开其他颜色，并收集彩虹雪花获得额外生命与时间减速。您可以随时隐藏此雪花图标，之后仍可在设置中游玩。</string>
+    <string name="seasonal_action_play">开始游戏</string>
+    <string name="seasonal_action_dont_show">不再显示</string>
+    <string name="seasonal_action_hide">隐藏游戏</string>
+    <string name="seasonal_action_restore">恢复雪花图标</string>
+    <string name="seasonal_favorites_menu_title">收藏</string>
+    <string name="seasonal_favorites_edit">编辑收藏</string>
+    <string name="seasonal_settings_subtitle">节日迷你游戏</string>
+    <string name="seasonal_settings_best">最高分：%1$d</string>
+    <string name="seasonal_hud_best">最高：%1$d</string>
+    <string name="seasonal_ready_rules">滑动控制火焰。\n接住同色雪花，避开异色雪花。\n彩虹雪花可获得 +1 生命与时间减速。</string>
+    <string name="seasonal_game_start">开始</string>
+    <string name="seasonal_game_pause">暂停</string>
+    <string name="seasonal_game_paused_title">已暂停</string>
+    <string name="seasonal_game_resume">继续</string>
+    <string name="seasonal_game_exit">退出</string>
+    <string name="seasonal_game_over_title">游戏结束</string>
+    <string name="seasonal_game_over_wrong_color">碰到了不同颜色的雪花</string>
+    <string name="seasonal_game_over_no_lives">生命已耗尽</string>
+    <string name="seasonal_new_best">新纪录！</string>
+    <string name="seasonal_game_play_again">再玩一次</string>
 </resources>

@@ -452,4 +452,27 @@
     <string name="toast_shortcut_unavailable">El acceso directo no está disponible</string>
     <string name="toast_shortcut_unlock_device">Desbloquea el dispositivo para abrir el acceso directo</string>
     <string name="toast_shortcut_profile_paused">Activa el perfil para abrir el acceso directo</string>
+    <!-- Seasonal Winter Mini-Game (temporary) -->
+    <string name="seasonal_game_title">Deshielo de copos</string>
+    <string name="seasonal_intro_desc">¡Un pequeño minijuego de temporada! Atrapa copos del mismo color que tu llama, esquiva otros colores y recoge copos arcoíris para obtener vidas extra y cámara lenta. Puedes ocultar este icono en cualquier momento y jugar después desde Ajustes.</string>
+    <string name="seasonal_action_play">Jugar</string>
+    <string name="seasonal_action_dont_show">No mostrar de nuevo</string>
+    <string name="seasonal_action_hide">Ocultar juego</string>
+    <string name="seasonal_action_restore">Restaurar icono de copo de nieve</string>
+    <string name="seasonal_favorites_menu_title">Favoritos</string>
+    <string name="seasonal_favorites_edit">Editar favoritos</string>
+    <string name="seasonal_settings_subtitle">Minijuego de temporada</string>
+    <string name="seasonal_settings_best">Mejor puntuación: %1$d</string>
+    <string name="seasonal_hud_best">Récord: %1$d</string>
+    <string name="seasonal_ready_rules">Desliza para mover la llama.\nAtrapa copos de tu color y evita los demás.\nLos copos arcoíris dan +1 vida y ralentizan el tiempo.</string>
+    <string name="seasonal_game_start">Empezar</string>
+    <string name="seasonal_game_pause">Pausa</string>
+    <string name="seasonal_game_paused_title">En pausa</string>
+    <string name="seasonal_game_resume">Reanudar</string>
+    <string name="seasonal_game_exit">Salir</string>
+    <string name="seasonal_game_over_title">Fin del juego</string>
+    <string name="seasonal_game_over_wrong_color">Color de copo incorrecto</string>
+    <string name="seasonal_game_over_no_lives">Sin vidas restantes</string>
+    <string name="seasonal_new_best">¡Nuevo récord!</string>
+    <string name="seasonal_game_play_again">Jugar de nuevo</string>
 </resources>

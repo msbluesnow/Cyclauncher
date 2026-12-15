@@ -452,4 +452,27 @@
     <string name="toast_shortcut_unavailable">Verknüpfung ist nicht verfügbar</string>
     <string name="toast_shortcut_unlock_device">Gerät entsperren, um Verknüpfung zu öffnen</string>
     <string name="toast_shortcut_profile_paused">Profil aktivieren, um Verknüpfung zu öffnen</string>
+    <!-- Seasonal Winter Mini-Game (temporary) -->
+    <string name="seasonal_game_title">Schmelzende Schneeflocken</string>
+    <string name="seasonal_intro_desc">Ein kleines saisonales Minispiel! Fange Schneeflocken in der Farbe deiner Flamme, weiche anderen Farben aus und sammle Regenbogenflocken für Extra-Leben und Zeitlupe. Du kannst dieses Symbol jederzeit ausblenden und später über die Einstellungen spielen.</string>
+    <string name="seasonal_action_play">Spielen</string>
+    <string name="seasonal_action_dont_show">Nicht mehr anzeigen</string>
+    <string name="seasonal_action_hide">Spiel ausblenden</string>
+    <string name="seasonal_action_restore">Schneeflockensymbol wiederherstellen</string>
+    <string name="seasonal_favorites_menu_title">Favoriten</string>
+    <string name="seasonal_favorites_edit">Favoriten bearbeiten</string>
+    <string name="seasonal_settings_subtitle">Saisonales Minispiel</string>
+    <string name="seasonal_settings_best">Bestleistung: %1$d</string>
+    <string name="seasonal_hud_best">Rekord: %1$d</string>
+    <string name="seasonal_ready_rules">Wische, um die Flamme zu bewegen.\nFange passende Schneeflocken, meide andere.\nRegenbogenflocken geben +1 Leben und Zeitlupe.</string>
+    <string name="seasonal_game_start">Starten</string>
+    <string name="seasonal_game_pause">Pause</string>
+    <string name="seasonal_game_paused_title">Pausiert</string>
+    <string name="seasonal_game_resume">Fortsetzen</string>
+    <string name="seasonal_game_exit">Beenden</string>
+    <string name="seasonal_game_over_title">Spiel vorbei</string>
+    <string name="seasonal_game_over_wrong_color">Falsche Schneeflockenfarbe</string>
+    <string name="seasonal_game_over_no_lives">Keine Leben mehr</string>
+    <string name="seasonal_new_best">Neuer Rekord!</string>
+    <string name="seasonal_game_play_again">Nochmal spielen</string>
 </resources>

@@ -14,6 +14,8 @@ import dev.msbs.cyclauncher.icons.IconPackManager
 import dev.msbs.cyclauncher.ui.components.AppDropdownMenu
 import dev.msbs.cyclauncher.ui.components.KeepAndroidOpenBanner
 import dev.msbs.cyclauncher.ui.components.KeepAndroidOpenDialog
+import dev.msbs.cyclauncher.seasonal.SeasonalGameSettingsCard
+import dev.msbs.cyclauncher.seasonal.SeasonalWinterPrefs
 import dev.msbs.cyclauncher.ui.components.ScreenTopBar
 import dev.msbs.cyclauncher.ui.components.ShadowedIcon
 import dev.msbs.cyclauncher.ui.components.TouchMarqueeText
@@ -101,7 +103,8 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(
     viewModel: LauncherViewModel,
     enabled: Boolean = true,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenWinterGame: () -> Unit = {}
 ) {
     val handSide by viewModel.handSide.collectAsState()
     val searchMethod by viewModel.searchMethod.collectAsState()
@@ -457,6 +460,25 @@ fun SettingsScreen(
                 onLearnMoreClick = { showKeepAndroidOpenDialog = true },
                 onWebsiteClick = { viewModel.openKeepAndroidOpenPage() }
             )
+
+            if (SeasonalWinterPrefs.isWithinSeasonalWindow()) {
+                Spacer(modifier = Modifier.height(10.dp))
+
+                val bestWinterScore by SeasonalWinterPrefs.bestScore.collectAsState()
+                val isSnowflakeHidden by SeasonalWinterPrefs.isSnowflakeHidden.collectAsState()
+                SeasonalGameSettingsCard(
+                    bestScore = bestWinterScore,
+                    isSnowflakeHidden = isSnowflakeHidden,
+                    isActive = enabled,
+                    accentColor = accentColor,
+                    primaryTextColor = primaryTextColor,
+                    popupTheme = popupTheme,
+                    showShadows = showShadows,
+                    shadow = shadow,
+                    onRestoreSnowflake = { SeasonalWinterPrefs.setSnowflakeHidden(context, false) },
+                    onPlayClick = onOpenWinterGame
+                )
+            }
 
             Spacer(modifier = Modifier.height(20.dp))
 

@@ -453,4 +453,27 @@
     <string name="toast_shortcut_unavailable">ショートカットを利用できません</string>
     <string name="toast_shortcut_unlock_device">ショートカットを開くには端末のロックを解除してください</string>
     <string name="toast_shortcut_profile_paused">ショートカットを開くにはプロファイルをオンにしてください</string>
+    <!-- Seasonal Winter Mini-Game (temporary) -->
+    <string name="seasonal_game_title">雪解け</string>
+    <string name="seasonal_intro_desc">季節限定のミニゲームです！炎と同じ色の雪の結晶をキャッチし、他の色を避けながら、虹色の結晶でライフ追加とスローモーションを発動できます。このアイコンはいつでも非表示にでき、設定からいつでも遊べます。</string>
+    <string name="seasonal_action_play">プレイ</string>
+    <string name="seasonal_action_dont_show">今後表示しない</string>
+    <string name="seasonal_action_hide">ゲームを隠す</string>
+    <string name="seasonal_action_restore">雪の結晶アイコンを元に戻す</string>
+    <string name="seasonal_favorites_menu_title">お気に入り</string>
+    <string name="seasonal_favorites_edit">お気に入りを編集</string>
+    <string name="seasonal_settings_subtitle">季節限定ミニゲーム</string>
+    <string name="seasonal_settings_best">ベストスコア: %1$d</string>
+    <string name="seasonal_hud_best">ベスト: %1$d</string>
+    <string name="seasonal_ready_rules">スワイプして炎を動かします。\n同じ色の結晶を集め、違う色を避けましょう。\n虹色の結晶でライフ+1＆スロー効果が得られます。</string>
+    <string name="seasonal_game_start">スタート</string>
+    <string name="seasonal_game_pause">一時停止</string>
+    <string name="seasonal_game_paused_title">一時停止</string>
+    <string name="seasonal_game_resume">再開</string>
+    <string name="seasonal_game_exit">終了</string>
+    <string name="seasonal_game_over_title">ゲームオーバー</string>
+    <string name="seasonal_game_over_wrong_color">違う色の結晶に触れました</string>
+    <string name="seasonal_game_over_no_lives">ライフがなくなりました</string>
+    <string name="seasonal_new_best">ベスト更新！</string>
+    <string name="seasonal_game_play_again">もう一度遊ぶ</string>
 </resources>

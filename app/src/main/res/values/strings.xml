@@ -452,4 +452,27 @@
     <string name="toast_shortcut_unavailable">Shortcut is unavailable</string>
     <string name="toast_shortcut_unlock_device">Unlock device to open shortcut</string>
     <string name="toast_shortcut_profile_paused">Turn on profile to open shortcut</string>
+    <!-- Seasonal Winter Mini-Game (temporary) -->
+    <string name="seasonal_game_title">Melting Snowflakes</string>
+    <string name="seasonal_intro_desc">A small seasonal mini-game! Catch falling snowflakes matching your flame\'s color, dodge other colors, and grab rainbow snowflakes for extra lives and slow-motion. You can always hide this snowflake and play later from Settings.</string>
+    <string name="seasonal_action_play">Play</string>
+    <string name="seasonal_action_dont_show">Don\'t show again</string>
+    <string name="seasonal_action_hide">Hide game icon</string>
+    <string name="seasonal_action_restore">Restore snowflake icon</string>
+    <string name="seasonal_favorites_menu_title">Favorites</string>
+    <string name="seasonal_favorites_edit">Edit favorites</string>
+    <string name="seasonal_settings_subtitle">Seasonal mini-game</string>
+    <string name="seasonal_settings_best">Best score: %1$d</string>
+    <string name="seasonal_hud_best">Best: %1$d</string>
+    <string name="seasonal_ready_rules">Slide to move the flame.\nCatch snowflakes of your color, avoid others.\nRainbow snowflakes grant +1 life and slow time.</string>
+    <string name="seasonal_game_start">Start</string>
+    <string name="seasonal_game_pause">Pause</string>
+    <string name="seasonal_game_paused_title">Paused</string>
+    <string name="seasonal_game_resume">Resume</string>
+    <string name="seasonal_game_exit">Exit</string>
+    <string name="seasonal_game_over_title">Game Over</string>
+    <string name="seasonal_game_over_wrong_color">Wrong snowflake color</string>
+    <string name="seasonal_game_over_no_lives">Out of lives</string>
+    <string name="seasonal_new_best">New best score!</string>
+    <string name="seasonal_game_play_again">Play Again</string>
 </resources>

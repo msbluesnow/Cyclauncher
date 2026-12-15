@@ -453,4 +453,27 @@
     <string name="toast_shortcut_unavailable">शॉर्टकट उपलब्ध नहीं है</string>
     <string name="toast_shortcut_unlock_device">शॉर्टकट खोलने के लिए डिवाइस अनलॉक करें</string>
     <string name="toast_shortcut_profile_paused">शॉर्टकट खोलने के लिए प्रोफ़ाइल चालू करें</string>
+    <!-- Seasonal Winter Mini-Game (temporary) -->
+    <string name="seasonal_game_title">पिघलते हिमपात</string>
+    <string name="seasonal_intro_desc">एक छोटा मौसमी मिनी-गेम! अपनी लौ के रंग वाले हिमपात पकड़ें, अन्य रंगों से बचें और अतिरिक्त जीवन व स्लो-मोशन के लिए इंद्रधनुषी हिमपात पकड़ें। आप इस आइकन को कभी भी छिपा सकते हैं और बाद में सेटिंग्स से खेल सकते हैं।</string>
+    <string name="seasonal_action_play">खेलें</string>
+    <string name="seasonal_action_dont_show">दोबारा न दिखाएं</string>
+    <string name="seasonal_action_hide">गेम छिपाएं</string>
+    <string name="seasonal_action_restore">हिमपात आइकन वापस लाएं</string>
+    <string name="seasonal_favorites_menu_title">पसंदीदा</string>
+    <string name="seasonal_favorites_edit">पसंदीदा संपादित करें</string>
+    <string name="seasonal_settings_subtitle">मौसमी मिनी-गेम</string>
+    <string name="seasonal_settings_best">सर्वश्रेष्ठ स्कोर: %1$d</string>
+    <string name="seasonal_hud_best">सर्वश्रेष्ठ: %1$d</string>
+    <string name="seasonal_ready_rules">लौ को घुमाने के लिए स्लाइड करें।\nअपने रंग के हिमपात पकड़ें, अन्य से बचें।\nइंद्रधनुषी हिमपात +1 जीवन और धीमा समय देते हैं।</string>
+    <string name="seasonal_game_start">शुरू करें</string>
+    <string name="seasonal_game_pause">रोकें</string>
+    <string name="seasonal_game_paused_title">रुका हुआ</string>
+    <string name="seasonal_game_resume">जारी रखें</string>
+    <string name="seasonal_game_exit">बाहर निकलें</string>
+    <string name="seasonal_game_over_title">गेम समाप्त</string>
+    <string name="seasonal_game_over_wrong_color">गलत हिमपात रंग</string>
+    <string name="seasonal_game_over_no_lives">जीवन समाप्त हो गए</string>
+    <string name="seasonal_new_best">नया सर्वश्रेष्ठ स्कोर!</string>
+    <string name="seasonal_game_play_again">फिर से खेलें</string>
 </resources>
