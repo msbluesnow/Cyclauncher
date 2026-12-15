@@ -942,7 +942,7 @@ private fun CrossedOutIcon(
 }
 
 /**
- * Section for Status Bar visibility and animations toggles.
+ * Section for Status Bar, visibility/display menus, motion/haptics toggles, and language.
  */
 @Composable
 private fun StatusBarAndAnimationsSection(
@@ -975,6 +975,7 @@ private fun StatusBarAndAnimationsSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        // Row 1: Status Bar | Main Screen
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1011,345 +1012,6 @@ private fun StatusBarAndAnimationsSection(
                 }
             }
 
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TouchMarqueeText(
-                    text = stringResource(R.string.settings_animations),
-                    color = primaryTextColor.color,
-                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Switch(
-                    checked = animationsEnabled,
-                    onCheckedChange = onAnimationsChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = accentColor.color,
-                        checkedTrackColor = accentColor.color.copy(alpha = 0.45f),
-                        checkedBorderColor = accentColor.color.copy(alpha = 0.80f),
-                        uncheckedThumbColor = accentColor.color.copy(alpha = 0.65f),
-                        uncheckedTrackColor = accentColor.color.copy(alpha = 0.12f),
-                        uncheckedBorderColor = accentColor.color.copy(alpha = 0.35f)
-                    )
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TouchMarqueeText(
-                    text = stringResource(R.string.settings_haptics),
-                    color = primaryTextColor.color,
-                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Switch(
-                    checked = hapticFeedbackEnabled,
-                    onCheckedChange = onHapticFeedbackChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = accentColor.color,
-                        checkedTrackColor = accentColor.color.copy(alpha = 0.45f),
-                        checkedBorderColor = accentColor.color.copy(alpha = 0.80f),
-                        uncheckedThumbColor = accentColor.color.copy(alpha = 0.65f),
-                        uncheckedTrackColor = accentColor.color.copy(alpha = 0.12f),
-                        uncheckedBorderColor = accentColor.color.copy(alpha = 0.35f)
-                    )
-                )
-            }
-
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TouchMarqueeText(
-                    text = stringResource(R.string.settings_monochrome),
-                    color = primaryTextColor.color,
-                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                var monochromeExpanded by remember { mutableStateOf(false) }
-
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(primaryTextColor.capsuleColor(0.08f, isNested = true))
-                            .border(1.dp, primaryTextColor.capsuleBorderColor(0.18f), RoundedCornerShape(8.dp))
-                            .clickable { monochromeExpanded = true }
-                            .padding(horizontal = 7.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (!monochromeHistory && !monochromeTags) {
-                            Icon(
-                                imageVector = Icons.Outlined.VisibilityOff,
-                                contentDescription = stringResource(R.string.settings_monochrome_disabled),
-                                tint = primaryTextColor.color.copy(alpha = 0.5f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else {
-                            if (monochromeHistory) {
-                                Icon(
-                                    imageVector = Icons.Outlined.History,
-                                    contentDescription = stringResource(R.string.settings_monochrome_history_desc),
-                                    tint = accentColor.color,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            if (monochromeTags) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Folder,
-                                    contentDescription = stringResource(R.string.settings_monochrome_tags_desc),
-                                    tint = accentColor.color,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Outlined.ArrowDropDown,
-                            contentDescription = stringResource(R.string.settings_monochrome_options),
-                            tint = primaryTextColor.color.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    AppDropdownMenu(
-                        expanded = monochromeExpanded,
-                        onDismissRequest = { monochromeExpanded = false },
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = popupTheme.solidBackgroundColor,
-                        border = BorderStroke(1.dp, popupTheme.borderColor),
-                        shadowElevation = 8.dp
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                TouchMarqueeText(
-                                    text = stringResource(R.string.settings_monochrome_history),
-                                    color = if (monochromeHistory) accentColor.color else popupTheme.contentColor,
-                                    fontWeight = if (monochromeHistory) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 14.sp
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.History,
-                                    contentDescription = null,
-                                    tint = if (monochromeHistory) accentColor.color else popupTheme.contentColor.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            trailingIcon = if (monochromeHistory) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        tint = accentColor.color,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else null,
-                            onClick = {
-                                onMonochromeHistoryChange(!monochromeHistory)
-                            }
-                        )
-
-                        DropdownMenuItem(
-                            text = {
-                                TouchMarqueeText(
-                                    text = stringResource(R.string.settings_monochrome_tags),
-                                    color = if (monochromeTags) accentColor.color else popupTheme.contentColor,
-                                    fontWeight = if (monochromeTags) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 14.sp
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Folder,
-                                    contentDescription = null,
-                                    tint = if (monochromeTags) accentColor.color else popupTheme.contentColor.copy(alpha = 0.7f),
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            trailingIcon = if (monochromeTags) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        tint = accentColor.color,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else null,
-                            onClick = {
-                                onMonochromeTagsChange(!monochromeTags)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                TouchMarqueeText(
-                    text = stringResource(R.string.settings_marquee),
-                    color = primaryTextColor.color,
-                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                Switch(
-                    checked = marqueeEnabled,
-                    onCheckedChange = onMarqueeChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = accentColor.color,
-                        checkedTrackColor = accentColor.color.copy(alpha = 0.45f),
-                        checkedBorderColor = accentColor.color.copy(alpha = 0.80f),
-                        uncheckedThumbColor = accentColor.color.copy(alpha = 0.65f),
-                        uncheckedTrackColor = accentColor.color.copy(alpha = 0.12f),
-                        uncheckedBorderColor = accentColor.color.copy(alpha = 0.35f)
-                    )
-                )
-            }
-
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    ShadowedIcon(
-                        imageVector = Icons.Outlined.Translate,
-                        tint = primaryTextColor.color,
-                        size = 16.dp,
-                        showShadows = showShadows,
-                        primaryTextColor = primaryTextColor,
-                        shadowColorOverride = shadowColorOverride
-                    )
-                    TouchMarqueeText(
-                        text = stringResource(R.string.settings_language),
-                        color = primaryTextColor.color,
-                        style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                }
-
-                val context = LocalContext.current
-                val configuration = LocalConfiguration.current
-                var languageExpanded by remember { mutableStateOf(false) }
-                var currentLangCode by remember(context, configuration) {
-                    mutableStateOf(LocaleUtils.getCurrentLanguageCode(context))
-                }
-                val currentLang = remember(currentLangCode) {
-                    LocaleUtils.SUPPORTED_LANGUAGES.find { it.code == currentLangCode }
-                        ?: LocaleUtils.SUPPORTED_LANGUAGES.first()
-                }
-
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(primaryTextColor.capsuleColor(0.08f, isNested = true))
-                            .border(1.dp, primaryTextColor.capsuleBorderColor(0.18f), RoundedCornerShape(8.dp))
-                            .clickable { languageExpanded = true }
-                            .padding(horizontal = 7.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        TouchMarqueeText(
-                            text = if (currentLang.code.isBlank()) stringResource(currentLang.labelRes) else currentLang.nativeName,
-                            color = accentColor.color,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            style = TextStyle(shadow = shadow)
-                        )
-                        Icon(
-                            imageVector = Icons.Outlined.ArrowDropDown,
-                            contentDescription = stringResource(R.string.settings_select_language),
-                            tint = primaryTextColor.color.copy(alpha = 0.7f),
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    AppDropdownMenu(
-                        expanded = languageExpanded,
-                        onDismissRequest = { languageExpanded = false },
-                        shape = RoundedCornerShape(14.dp),
-                        containerColor = popupTheme.solidBackgroundColor,
-                        border = BorderStroke(1.dp, popupTheme.borderColor),
-                        shadowElevation = 8.dp
-                    ) {
-                        LocaleUtils.SUPPORTED_LANGUAGES.forEach { lang ->
-                            val isSelected = lang.code == currentLangCode
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        TouchMarqueeText(
-                                            text = if (lang.code.isBlank()) stringResource(lang.labelRes) else lang.englishName,
-                                            color = if (isSelected) accentColor.color else popupTheme.contentColor,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 14.sp
-                                        )
-                                        if (lang.nativeName.isNotBlank() && lang.code.isNotBlank()) {
-                                            TouchMarqueeText(
-                                                text = lang.nativeName,
-                                                color = popupTheme.secondaryContentColor,
-                                                fontSize = 11.sp
-                                            )
-                                        }
-                                    }
-                                },
-                                trailingIcon = if (isSelected) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = null,
-                                            tint = accentColor.color,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                } else null,
-                                onClick = {
-                                    currentLangCode = lang.code
-                                    LocaleUtils.setAppLanguage(context, lang.code)
-                                    languageExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1500,6 +1162,203 @@ private fun StatusBarAndAnimationsSection(
                     }
                 }
             }
+        }
+
+        // Row 2: Animations | Monochrome
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TouchMarqueeText(
+                    text = stringResource(R.string.settings_animations),
+                    color = primaryTextColor.color,
+                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Switch(
+                    checked = animationsEnabled,
+                    onCheckedChange = onAnimationsChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = accentColor.color,
+                        checkedTrackColor = accentColor.color.copy(alpha = 0.45f),
+                        checkedBorderColor = accentColor.color.copy(alpha = 0.80f),
+                        uncheckedThumbColor = accentColor.color.copy(alpha = 0.65f),
+                        uncheckedTrackColor = accentColor.color.copy(alpha = 0.12f),
+                        uncheckedBorderColor = accentColor.color.copy(alpha = 0.35f)
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TouchMarqueeText(
+                    text = stringResource(R.string.settings_monochrome),
+                    color = primaryTextColor.color,
+                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                var monochromeExpanded by remember { mutableStateOf(false) }
+
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(primaryTextColor.capsuleColor(0.08f, isNested = true))
+                            .border(1.dp, primaryTextColor.capsuleBorderColor(0.18f), RoundedCornerShape(8.dp))
+                            .clickable { monochromeExpanded = true }
+                            .padding(horizontal = 7.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (!monochromeHistory && !monochromeTags) {
+                            Icon(
+                                imageVector = Icons.Outlined.VisibilityOff,
+                                contentDescription = stringResource(R.string.settings_monochrome_disabled),
+                                tint = primaryTextColor.color.copy(alpha = 0.5f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            if (monochromeHistory) {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = stringResource(R.string.settings_monochrome_history_desc),
+                                    tint = accentColor.color,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            if (monochromeTags) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = stringResource(R.string.settings_monochrome_tags_desc),
+                                    tint = accentColor.color,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ArrowDropDown,
+                            contentDescription = stringResource(R.string.settings_monochrome_options),
+                            tint = primaryTextColor.color.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AppDropdownMenu(
+                        expanded = monochromeExpanded,
+                        onDismissRequest = { monochromeExpanded = false },
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = popupTheme.solidBackgroundColor,
+                        border = BorderStroke(1.dp, popupTheme.borderColor),
+                        shadowElevation = 8.dp
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                TouchMarqueeText(
+                                    text = stringResource(R.string.settings_monochrome_history),
+                                    color = if (monochromeHistory) accentColor.color else popupTheme.contentColor,
+                                    fontWeight = if (monochromeHistory) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = null,
+                                    tint = if (monochromeHistory) accentColor.color else popupTheme.contentColor.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            trailingIcon = if (monochromeHistory) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = accentColor.color,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                onMonochromeHistoryChange(!monochromeHistory)
+                            }
+                        )
+
+                        DropdownMenuItem(
+                            text = {
+                                TouchMarqueeText(
+                                    text = stringResource(R.string.settings_monochrome_tags),
+                                    color = if (monochromeTags) accentColor.color else popupTheme.contentColor,
+                                    fontWeight = if (monochromeTags) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.Folder,
+                                    contentDescription = null,
+                                    tint = if (monochromeTags) accentColor.color else popupTheme.contentColor.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            trailingIcon = if (monochromeTags) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = accentColor.color,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                onMonochromeTagsChange(!monochromeTags)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Row 3: Marquee Text | App Menu
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TouchMarqueeText(
+                    text = stringResource(R.string.settings_marquee),
+                    color = primaryTextColor.color,
+                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Switch(
+                    checked = marqueeEnabled,
+                    onCheckedChange = onMarqueeChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = accentColor.color,
+                        checkedTrackColor = accentColor.color.copy(alpha = 0.45f),
+                        checkedBorderColor = accentColor.color.copy(alpha = 0.80f),
+                        uncheckedThumbColor = accentColor.color.copy(alpha = 0.65f),
+                        uncheckedTrackColor = accentColor.color.copy(alpha = 0.12f),
+                        uncheckedBorderColor = accentColor.color.copy(alpha = 0.35f)
+                    )
+                )
+            }
 
             Row(
                 modifier = Modifier.weight(1f),
@@ -1615,6 +1474,150 @@ private fun StatusBarAndAnimationsSection(
                                 appMenuExpanded = false
                             }
                         )
+                    }
+                }
+            }
+        }
+
+        // Row 4: Haptics | Language
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                TouchMarqueeText(
+                    text = stringResource(R.string.settings_haptics),
+                    color = primaryTextColor.color,
+                    style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Switch(
+                    checked = hapticFeedbackEnabled,
+                    onCheckedChange = onHapticFeedbackChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = accentColor.color,
+                        checkedTrackColor = accentColor.color.copy(alpha = 0.45f),
+                        checkedBorderColor = accentColor.color.copy(alpha = 0.80f),
+                        uncheckedThumbColor = accentColor.color.copy(alpha = 0.65f),
+                        uncheckedTrackColor = accentColor.color.copy(alpha = 0.12f),
+                        uncheckedBorderColor = accentColor.color.copy(alpha = 0.35f)
+                    )
+                )
+            }
+
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ShadowedIcon(
+                        imageVector = Icons.Outlined.Translate,
+                        tint = primaryTextColor.color,
+                        size = 16.dp,
+                        showShadows = showShadows,
+                        primaryTextColor = primaryTextColor,
+                        shadowColorOverride = shadowColorOverride
+                    )
+                    TouchMarqueeText(
+                        text = stringResource(R.string.settings_language),
+                        color = primaryTextColor.color,
+                        style = TextStyle(shadow = shadow, fontSize = 13.5.sp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
+                val context = LocalContext.current
+                val configuration = LocalConfiguration.current
+                var languageExpanded by remember { mutableStateOf(false) }
+                var currentLangCode by remember(context, configuration) {
+                    mutableStateOf(LocaleUtils.getCurrentLanguageCode(context))
+                }
+                val currentLang = remember(currentLangCode) {
+                    LocaleUtils.SUPPORTED_LANGUAGES.find { it.code == currentLangCode }
+                        ?: LocaleUtils.SUPPORTED_LANGUAGES.first()
+                }
+
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(primaryTextColor.capsuleColor(0.08f, isNested = true))
+                            .border(1.dp, primaryTextColor.capsuleBorderColor(0.18f), RoundedCornerShape(8.dp))
+                            .clickable { languageExpanded = true }
+                            .padding(horizontal = 7.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TouchMarqueeText(
+                            text = if (currentLang.code.isBlank()) stringResource(currentLang.labelRes) else currentLang.nativeName,
+                            color = accentColor.color,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(shadow = shadow)
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.ArrowDropDown,
+                            contentDescription = stringResource(R.string.settings_select_language),
+                            tint = primaryTextColor.color.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    AppDropdownMenu(
+                        expanded = languageExpanded,
+                        onDismissRequest = { languageExpanded = false },
+                        shape = RoundedCornerShape(14.dp),
+                        containerColor = popupTheme.solidBackgroundColor,
+                        border = BorderStroke(1.dp, popupTheme.borderColor),
+                        shadowElevation = 8.dp
+                    ) {
+                        LocaleUtils.SUPPORTED_LANGUAGES.forEach { lang ->
+                            val isSelected = lang.code == currentLangCode
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        TouchMarqueeText(
+                                            text = if (lang.code.isBlank()) stringResource(lang.labelRes) else lang.englishName,
+                                            color = if (isSelected) accentColor.color else popupTheme.contentColor,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                            fontSize = 14.sp
+                                        )
+                                        if (lang.nativeName.isNotBlank() && lang.code.isNotBlank()) {
+                                            TouchMarqueeText(
+                                                text = lang.nativeName,
+                                                color = popupTheme.secondaryContentColor,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
+                                },
+                                trailingIcon = if (isSelected) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            tint = accentColor.color,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    currentLangCode = lang.code
+                                    LocaleUtils.setAppLanguage(context, lang.code)
+                                    languageExpanded = false
+                                }
+                            )
+                        }
                     }
                 }
             }
