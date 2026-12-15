@@ -66,7 +66,8 @@ object IconPackManager {
         val componentToDrawable: Map<String, String> = emptyMap(),
         val packageToDrawable: Map<String, String> = emptyMap(),
         val drawableToResId: ConcurrentHashMap<String, Int> = ConcurrentHashMap(),
-        val loadedWhileUnlocked: Boolean = true
+        val loadedWhileUnlocked: Boolean = true,
+        val filteredPackages: Set<String>? = null
     )
 
     private val loadMutex = Mutex()
@@ -83,10 +84,89 @@ object IconPackManager {
         get() = generationCounter.get()
 
     /**
+     * Prefers the Credential-Protected [Context.getApplicationContext] over a Device-Protected
+     * storage context for `PackageManager` / `LauncherApps` / `UserManager` queries once unlocked.
+     */
+    private fun serviceContext(context: Context): Context {
+        if (!context.isDeviceProtectedStorage) return context
+        val appCtx = try {
+            context.applicationContext
+        } catch (_: Throwable) {
+            null
+        }
+        return if (appCtx != null && !appCtx.isDeviceProtectedStorage && appCtx.isUserUnlockedSafe()) {
+            appCtx
+        } else {
+            context
+        }
+    }
+
+    private fun directBootMatchFlags(): Int =
+        PackageManager.MATCH_DIRECT_BOOT_AWARE or PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+
+    private fun getResourcesForIconPack(pm: PackageManager, packageName: String): Resources {
+        return try {
+            pm.getResourcesForApplication(packageName)
+        } catch (e: PackageManager.NameNotFoundException) {
+            val flags = directBootMatchFlags()
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(flags.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, flags)
+            }
+            pm.getResourcesForApplication(appInfo)
+        }
+    }
+
+    /**
+     * Returns true ONLY when the primary user is unlocked and [PackageManager] affirmatively
+     * reports [PackageManager.NameNotFoundException] for [packageName] even with Direct Boot
+     * match flags enabled. Transient IPC/lock errors return false.
+     */
+    fun isPackageConfirmedUninstalled(context: Context, packageName: String): Boolean {
+        if (packageName.isBlank() || !context.isUserUnlockedSafe()) return false
+        val pm = serviceContext(context).packageManager
+        val flags = directBootMatchFlags()
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(packageName, flags)
+            }
+            false
+        } catch (_: PackageManager.NameNotFoundException) {
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun needsReloadFor(
+        desiredPackage: String?,
+        currentLoadedPackages: Set<String> = emptySet(),
+        isUnlocked: Boolean = true
+    ): Boolean {
+        val current = state
+        return shouldReloadActiveIconPack(
+            desiredPackage = desiredPackage,
+            activePackage = current.packageName,
+            hasResources = current.resources != null,
+            hasMappings = current.componentToDrawable.isNotEmpty() || current.packageToDrawable.isNotEmpty(),
+            loadedWhileUnlocked = current.loadedWhileUnlocked,
+            isUnlockedNow = isUnlocked,
+            filteredPackages = current.filteredPackages,
+            currentLoadedPackages = currentLoadedPackages
+        )
+    }
+
+    /**
      * Attempts to auto-detect the active icon pack package configured in the system / custom ROM settings.
      */
     fun getSystemIconPackPackage(context: Context): String? {
-        val cr = context.contentResolver
+        val svcContext = serviceContext(context)
+        val cr = svcContext.contentResolver
 
         // 1. AOSP ThemePicker / Styles & Wallpapers theme_customization_overlay_packages JSON
         try {
@@ -106,7 +186,7 @@ object IconPackManager {
                 for (key in iconPackKeys) {
                     if (json.has(key) && !json.isNull(key)) {
                         val pkg = json.optString(key, "").trim()
-                        if (pkg.isNotBlank() && isValidLauncherIconPack(context, pkg)) {
+                        if (pkg.isNotBlank() && isValidLauncherIconPack(svcContext, pkg)) {
                             return pkg
                         }
                     }
@@ -129,7 +209,7 @@ object IconPackManager {
             try {
                 val pkg = (Settings.Secure.getString(cr, key)
                     ?: Settings.System.getString(cr, key))?.trim()
-                if (!pkg.isNullOrBlank() && isValidLauncherIconPack(context, pkg)) {
+                if (!pkg.isNullOrBlank() && isValidLauncherIconPack(svcContext, pkg)) {
                     return pkg
                 }
             } catch (_: Exception) {}
@@ -144,16 +224,17 @@ object IconPackManager {
      * theme intent), filtering out pure SystemUI/Android/Settings RRO overlays.
      */
     internal fun isValidLauncherIconPack(context: Context, packageName: String): Boolean {
-        if (packageName.isBlank() || packageName == context.packageName) return false
-        if (!isPackageInstalled(context, packageName)) return false
-        val pm = context.packageManager
+        val svcContext = serviceContext(context)
+        if (packageName.isBlank() || packageName == svcContext.packageName) return false
+        if (!isPackageInstalled(svcContext, packageName)) return false
+        val pm = svcContext.packageManager
         return hasAppFilterResource(pm, packageName) || handlesIconPackIntent(pm, packageName)
     }
 
     @SuppressLint("DiscouragedApi")
     private fun hasAppFilterResource(pm: PackageManager, packageName: String): Boolean {
         return try {
-            val res = pm.getResourcesForApplication(packageName)
+            val res = getResourcesForIconPack(pm, packageName)
             if (res.getIdentifier("appfilter", "xml", packageName) != 0 ||
                 res.getIdentifier("theme_resources", "xml", packageName) != 0 ||
                 res.getIdentifier("iconpack", "xml", packageName) != 0
@@ -192,12 +273,14 @@ object IconPackManager {
     }
 
     private fun isPackageInstalled(context: Context, packageName: String): Boolean {
+        val svcContext = serviceContext(context)
+        val flags = directBootMatchFlags()
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L))
+                svcContext.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
             } else {
                 @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(packageName, 0)
+                svcContext.packageManager.getPackageInfo(packageName, flags)
             }
             true
         } catch (_: Exception) {
@@ -209,7 +292,8 @@ object IconPackManager {
      * Scans the system for installed icon packs.
      */
     suspend fun getInstalledIconPacks(context: Context): List<IconPackInfo> = withContext(Dispatchers.IO) {
-        val pm = context.packageManager
+        val svcContext = serviceContext(context)
+        val pm = svcContext.packageManager
         val discoveredPackages = mutableSetOf<String>()
         val result = mutableListOf<IconPackInfo>()
 
@@ -219,7 +303,7 @@ object IconPackManager {
             val list = queryIntentActivities(pm, intent)
             for (resolveInfo in list) {
                 val pkg = resolveInfo.activityInfo?.packageName ?: continue
-                if (pkg != context.packageName && discoveredPackages.add(pkg)) {
+                if (pkg != svcContext.packageName && discoveredPackages.add(pkg)) {
                     val name = resolveInfo.loadLabel(pm).toString()
                     result.add(IconPackInfo(pkg, name))
                 }
@@ -232,7 +316,7 @@ object IconPackManager {
             val list = queryIntentActivities(pm, intent)
             for (resolveInfo in list) {
                 val pkg = resolveInfo.activityInfo?.packageName ?: continue
-                if (pkg != context.packageName && discoveredPackages.add(pkg)) {
+                if (pkg != svcContext.packageName && discoveredPackages.add(pkg)) {
                     val name = resolveInfo.loadLabel(pm).toString()
                     result.add(IconPackInfo(pkg, name))
                 }
@@ -240,7 +324,7 @@ object IconPackManager {
         }
 
         // 3. Add system custom ROM icon pack if not already discovered
-        val systemPkg = getSystemIconPackPackage(context)
+        val systemPkg = getSystemIconPackPackage(svcContext)
         if (systemPkg != null && discoveredPackages.add(systemPkg)) {
             try {
                 val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -297,10 +381,11 @@ object IconPackManager {
      * holding tens of thousands of unused mapping strings for non-installed apps in memory.
      */
     private fun getInstalledPackages(context: Context): Set<String> {
+        val svcContext = serviceContext(context)
         val result = HashSet<String>()
         try {
-            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
-            val userManager = context.getSystemService(Context.USER_SERVICE) as? UserManager
+            val launcherApps = svcContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
+            val userManager = svcContext.getSystemService(Context.USER_SERVICE) as? UserManager
             val profiles = try {
                 userManager?.userProfiles ?: listOf(Process.myUserHandle())
             } catch (_: Throwable) {
@@ -321,7 +406,7 @@ object IconPackManager {
 
         if (result.isEmpty()) {
             try {
-                val pm = context.packageManager
+                val pm = svcContext.packageManager
                 val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
                 val resolved = queryIntentActivities(pm, intent)
                 for (info in resolved) {
@@ -338,10 +423,11 @@ object IconPackManager {
         forceReload: Boolean = false
     ) = withContext(Dispatchers.IO) {
         loadMutex.withLock {
+            val svcContext = serviceContext(context)
             val targetPackage = if (!packageName.isNullOrBlank()) {
                 packageName
             } else {
-                getSystemIconPackPackage(context)
+                getSystemIconPackPackage(svcContext)
             }
 
             if (targetPackage.isNullOrBlank()) {
@@ -349,7 +435,7 @@ object IconPackManager {
                 return@withLock
             }
 
-            val isUnlocked = context.isUserUnlockedSafe()
+            val isUnlocked = svcContext.isUserUnlockedSafe()
             val current = state
             if (!forceReload &&
                 targetPackage == current.packageName &&
@@ -361,10 +447,12 @@ object IconPackManager {
             }
 
             try {
-                val pm = context.packageManager
-                val res = pm.getResourcesForApplication(targetPackage)
+                val pm = svcContext.packageManager
+                val res = getResourcesForIconPack(pm, targetPackage)
                 // Avoid filtering out regular (non-Direct-Boot) packages while user storage is locked
-                val installedPackages = if (isUnlocked) getInstalledPackages(context) else emptySet()
+                val installedPackages = if (isUnlocked) getInstalledPackages(svcContext) else emptySet()
+                val effectiveLoadedWhileUnlocked = isUnlocked && installedPackages.isNotEmpty()
+                val filteredSet = installedPackages.takeIf { it.isNotEmpty() }?.toSet()
                 val capacity = if (installedPackages.isNotEmpty()) installedPackages.size * 2 else 2048
                 val compMap = HashMap<String, String>(capacity)
                 val pkgMap = HashMap<String, String>(capacity / 2)
@@ -389,7 +477,8 @@ object IconPackManager {
                     resources = res,
                     componentToDrawable = compMap,
                     packageToDrawable = pkgMap,
-                    loadedWhileUnlocked = isUnlocked
+                    loadedWhileUnlocked = effectiveLoadedWhileUnlocked,
+                    filteredPackages = filteredSet
                 )
                 synchronized(stateLock) {
                     state = newState
@@ -398,7 +487,15 @@ object IconPackManager {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                unload()
+                if (targetPackage == current.packageName &&
+                    current.resources != null &&
+                    current.componentToDrawable.isNotEmpty() &&
+                    !isUnlocked
+                ) {
+                    // Keep valid in-memory mappings if Direct Boot transiently blocks reload
+                } else {
+                    unload()
+                }
             }
         }
     }
@@ -413,7 +510,8 @@ object IconPackManager {
             val prefix = "$packageName/"
             val hasPkg = current.packageToDrawable.containsKey(packageName)
             val hasComp = current.componentToDrawable.keys.any { it.startsWith(prefix) }
-            if (!hasPkg && !hasComp) return
+            val hasFiltered = current.filteredPackages?.contains(packageName) == true
+            if (!hasPkg && !hasComp && !hasFiltered) return
             val newComp = current.componentToDrawable.filterKeys { !it.startsWith(prefix) }
             val newPkg = current.packageToDrawable - packageName
             state = IconPackState(
@@ -422,7 +520,8 @@ object IconPackManager {
                 componentToDrawable = newComp,
                 packageToDrawable = newPkg,
                 drawableToResId = current.drawableToResId,
-                loadedWhileUnlocked = current.loadedWhileUnlocked
+                loadedWhileUnlocked = current.loadedWhileUnlocked,
+                filteredPackages = current.filteredPackages?.let { it - packageName }
             )
         }
     }

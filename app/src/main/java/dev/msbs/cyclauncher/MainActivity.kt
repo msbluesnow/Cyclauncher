@@ -194,6 +194,9 @@ class MainActivity : ComponentActivity() {
                 Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE,
                 Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE -> {
                     widgetUnlockGenerationState.intValue += 1
+                    if (action == Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE) {
+                        viewModel.ensureIconPackLoadedAsync()
+                    }
                     viewModel.refreshApps(force = true)
                 }
                 "android.intent.action.THEME_CHANGED",
@@ -281,6 +284,7 @@ class MainActivity : ComponentActivity() {
                         mainHandler.post { widgetUnlockGenerationState.intValue += 1 }
                         viewModel.onProfileAvailabilityChanged(user, isAvailable = true)
                     } else {
+                        viewModel.ensureIconPackLoadedAsync()
                         viewModel.refreshApps(force = true)
                     }
                 },
@@ -882,6 +886,9 @@ class MainActivity : ComponentActivity() {
             initAppWidgets()
         }
         viewModel.onUserUnlockedIfNeeded(application)
+        if (isUserUnlockedSafe()) {
+            viewModel.ensureIconPackLoadedAsync()
+        }
         if (pendingProfileLaunchComponent != null && pendingProfileLaunchWasPaused && !pendingProfileLaunchRetried) {
             val elapsed = android.os.SystemClock.elapsedRealtime() - pendingProfileLaunchTimeMs
             val targetUser = pendingProfileLaunchUser

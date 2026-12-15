@@ -20,6 +20,7 @@ import dev.msbs.cyclauncher.model.canPersistShortcutPin
 import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.icons.IconPackInfo
 import dev.msbs.cyclauncher.icons.IconPackManager
+import dev.msbs.cyclauncher.icons.shouldClearMissingIconPackSelection
 import dev.msbs.cyclauncher.ui.theme.AccentColor
 import dev.msbs.cyclauncher.ui.theme.PopupTheme
 import dev.msbs.cyclauncher.ui.theme.PrimaryTextColor
@@ -53,6 +54,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import org.json.JSONArray
@@ -157,6 +159,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     val editor = prefs.edit()
                     editor.action()
                     editor.apply()
+                } catch (_: Exception) {}
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // ViewModel already cleared
+        }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    private fun editPrefsCommit(action: SharedPreferences.Editor.() -> Unit) {
+        if (isCleared || prefsExecutor.isShutdown) return
+        try {
+            prefsExecutor.execute {
+                try {
+                    val editor = prefs.edit()
+                    editor.action()
+                    editor.commit()
                 } catch (_: Exception) {}
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
@@ -636,7 +654,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     _selectedIconPack.value = savedIconPack
                     _systemIconPackPackage.value = IconPackManager.getSystemIconPackPackage(safeContext)
                     _installedIconPacks.value = IconPackManager.getInstalledIconPacks(safeContext)
-                    IconPackManager.loadIconPack(safeContext, savedIconPack, forceReload = true)
+                    loadIconPackWithBootRetry(savedIconPack, forceReload = true)
                     try {
                         val imageLoader = coil3.SingletonImageLoader.get(application)
                         imageLoader.memoryCache?.clear()
@@ -742,11 +760,41 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun currentLoadedPackageNames(): Set<String> =
+        _apps.value.asSequence().filter { !it.isPinnedShortcut }.map { it.packageName }.toHashSet()
+
+    private suspend fun loadIconPackWithBootRetry(targetPackage: String?, forceReload: Boolean) {
+        IconPackManager.loadIconPack(safeContext, targetPackage, forceReload = forceReload)
+        if (targetPackage.isNullOrBlank() ||
+            IconPackManager.activePackageName == targetPackage ||
+            !safeContext.isUserUnlockedSafe()
+        ) {
+            return
+        }
+        for (waitMs in longArrayOf(500L, 1500L)) {
+            delay(waitMs)
+            if (!currentCoroutineContext().isActive) return
+            if (_selectedIconPack.value != targetPackage ||
+                IconPackManager.activePackageName == targetPackage ||
+                !safeContext.isUserUnlockedSafe()
+            ) {
+                return
+            }
+            if (IconPackManager.isPackageConfirmedUninstalled(safeContext, targetPackage)) {
+                return
+            }
+            IconPackManager.loadIconPack(safeContext, targetPackage, forceReload = true)
+            if (IconPackManager.activePackageName == targetPackage) {
+                return
+            }
+        }
+    }
+
     private suspend fun reloadIconPackForSecondaryProfileChange() {
         val selectedPack = _selectedIconPack.value
         if (selectedPack == null && IconPackManager.activePackageName == null) return
         val genBefore = IconPackManager.packGeneration
-        IconPackManager.loadIconPack(safeContext, selectedPack, forceReload = true)
+        loadIconPackWithBootRetry(selectedPack, forceReload = true)
         if (IconPackManager.packGeneration != genBefore) {
             try {
                 val imageLoader = coil3.SingletonImageLoader.get(getApplication())
@@ -2220,7 +2268,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         iconPackLoadJob = viewModelScope.launch(Dispatchers.IO) {
             _systemIconPackPackage.value = IconPackManager.getSystemIconPackPackage(safeContext)
             _installedIconPacks.value = IconPackManager.getInstalledIconPacks(safeContext)
-            IconPackManager.loadIconPack(safeContext, savedIconPack)
+            loadIconPackWithBootRetry(savedIconPack, forceReload = false)
             if (IconPackManager.activePackageName != null) {
                 try {
                     val imageLoader = coil3.SingletonImageLoader.get(getApplication())
@@ -2377,7 +2425,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             iconPackLoadJob = viewModelScope.launch(Dispatchers.IO) {
                 _systemIconPackPackage.value = IconPackManager.getSystemIconPackPackage(safeContext)
                 _installedIconPacks.value = IconPackManager.getInstalledIconPacks(safeContext)
-                IconPackManager.loadIconPack(safeContext, savedIconPack, forceReload = true)
+                loadIconPackWithBootRetry(savedIconPack, forceReload = true)
                 try {
                     val imageLoader = coil3.SingletonImageLoader.get(getApplication())
                     imageLoader.memoryCache?.clear()
@@ -2736,15 +2784,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setIconPack(packageName: String?) {
         val newPackage = packageName?.takeIf { it.isNotBlank() }
-        if (_selectedIconPack.value == newPackage) return
-        _selectedIconPack.value = newPackage
-        editPrefs {
-            if (newPackage != null) putString("icon_pack_package", newPackage)
-            else remove("icon_pack_package")
+        val selectionChanged = _selectedIconPack.value != newPackage
+        if (!selectionChanged &&
+            (newPackage == null || !IconPackManager.needsReloadFor(
+                desiredPackage = newPackage,
+                currentLoadedPackages = currentLoadedPackageNames(),
+                isUnlocked = safeContext.isUserUnlockedSafe()
+            ))
+        ) {
+            return
+        }
+        if (selectionChanged) {
+            _selectedIconPack.value = newPackage
+            editPrefsCommit {
+                if (newPackage != null) putString("icon_pack_package", newPackage)
+                else remove("icon_pack_package")
+            }
         }
         iconPackLoadJob?.cancel()
         iconPackLoadJob = viewModelScope.launch {
-            IconPackManager.loadIconPack(safeContext, newPackage)
+            IconPackManager.loadIconPack(safeContext, newPackage, forceReload = !selectionChanged)
             try {
                 val imageLoader = coil3.SingletonImageLoader.get(getApplication())
                 imageLoader.memoryCache?.clear()
@@ -2759,20 +2818,81 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun reloadInstalledIconPacks() {
         viewModelScope.launch(Dispatchers.IO) {
+            val unlockedBefore = safeContext.isUserUnlockedSafe()
             val activeBefore = _selectedIconPack.value
             _systemIconPackPackage.value = IconPackManager.getSystemIconPackPackage(safeContext)
             val packs = IconPackManager.getInstalledIconPacks(safeContext)
             _installedIconPacks.value = packs
-            if (safeContext.isUserUnlockedSafe() &&
+            val unlockedAfter = safeContext.isUserUnlockedSafe()
+            val discoveredPackages = packs.mapTo(HashSet()) { it.packageName }
+            val confirmedUninstalled = if (
+                unlockedBefore &&
+                unlockedAfter &&
                 activeBefore != null &&
                 _selectedIconPack.value == activeBefore &&
-                packs.none { it.packageName == activeBefore } &&
-                safeContext.packageManager.getPackageInfoCompat(activeBefore) == null
+                activeBefore !in discoveredPackages
+            ) {
+                IconPackManager.isPackageConfirmedUninstalled(safeContext, activeBefore)
+            } else {
+                false
+            }
+            if (shouldClearMissingIconPackSelection(
+                    selectedPackage = activeBefore,
+                    wasUnlockedBeforeQuery = unlockedBefore,
+                    isUnlockedAfterQuery = unlockedAfter,
+                    discoveredPackPackages = discoveredPackages,
+                    isConfirmedUninstalled = confirmedUninstalled
+                )
             ) {
                 withContext(Dispatchers.Main) {
                     if (_selectedIconPack.value == activeBefore) {
                         setIconPack(null)
                     }
+                }
+            } else if (activeBefore != null &&
+                _selectedIconPack.value == activeBefore &&
+                unlockedAfter &&
+                IconPackManager.needsReloadFor(
+                    desiredPackage = activeBefore,
+                    currentLoadedPackages = currentLoadedPackageNames(),
+                    isUnlocked = true
+                )
+            ) {
+                ensureIconPackLoadedAsync()
+            }
+        }
+    }
+
+    fun ensureIconPackLoadedAsync(forceReload: Boolean = false) {
+        if (isUnlockIconPackLoading) return
+        val desired = _selectedIconPack.value ?: _systemIconPackPackage.value ?: return
+        if (!forceReload && !IconPackManager.needsReloadFor(
+                desiredPackage = desired,
+                currentLoadedPackages = currentLoadedPackageNames(),
+                isUnlocked = safeContext.isUserUnlockedSafe()
+            )
+        ) {
+            return
+        }
+        if (iconPackLoadJob?.isActive == true && !forceReload) return
+        val selectedAtLaunch = _selectedIconPack.value
+        iconPackLoadJob?.cancel()
+        iconPackLoadJob = viewModelScope.launch(Dispatchers.IO) {
+            val genBefore = IconPackManager.packGeneration
+            loadIconPackWithBootRetry(selectedAtLaunch, forceReload = true)
+            if (IconPackManager.packGeneration != genBefore) {
+                try {
+                    val imageLoader = coil3.SingletonImageLoader.get(getApplication())
+                    imageLoader.memoryCache?.clear()
+                } catch (_: Exception) {}
+                _iconPackVersion.value = _iconPackVersion.value + 1L
+                val currentApps = _apps.value
+                if (currentApps.isNotEmpty() && safeContext.isUserUnlockedSafe()) {
+                    appColorManager.indexApps(
+                        viewModelScope,
+                        buildIndexableAppsSnapshot(currentApps),
+                        computeIconPackColorVersion(selectedAtLaunch)
+                    )
                 }
             }
         }
@@ -3501,25 +3621,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val isPersonalUser = user == Process.myUserHandle()
         val isActiveIconPack = packageName == IconPackManager.activePackageName || packageName == _selectedIconPack.value
         if (isActiveIconPack) {
-            if (isPersonalUser) {
-                IconPackManager.onPackageRemoved(packageName)
-                if (_selectedIconPack.value == packageName) {
-                    _selectedIconPack.value = null
-                    editPrefs { remove("icon_pack_package") }
-                }
-                appColorManager.invalidateCache()
-                _iconPackVersion.value = _iconPackVersion.value + 1L
-            } else {
-                viewModelScope.launch(Dispatchers.IO) {
-                    if (safeContext.packageManager.getPackageInfoCompat(packageName) == null) {
-                        IconPackManager.onPackageRemoved(packageName)
-                        if (_selectedIconPack.value == packageName) {
-                            _selectedIconPack.value = null
-                            editPrefs { remove("icon_pack_package") }
-                        }
-                        appColorManager.invalidateCache()
-                        _iconPackVersion.value = _iconPackVersion.value + 1L
+            viewModelScope.launch(Dispatchers.IO) {
+                if (IconPackManager.isPackageConfirmedUninstalled(safeContext, packageName)) {
+                    IconPackManager.onPackageRemoved(packageName)
+                    if (_selectedIconPack.value == packageName) {
+                        _selectedIconPack.value = null
+                        editPrefsCommit { remove("icon_pack_package") }
                     }
+                    appColorManager.invalidateCache()
+                    _iconPackVersion.value = _iconPackVersion.value + 1L
+                } else if (_selectedIconPack.value == packageName) {
+                    ensureIconPackLoadedAsync(forceReload = true)
                 }
             }
         } else {
@@ -3871,9 +3983,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 invalidateWidgetGroupsCache()
                 refreshWidgetProviderMap()
 
+                val loadedPackages = HashSet<String>(
+                    newPersonalApps.size + newPrivateApps.size + newWorkAppsMap.values.sumOf { it.size } + 8
+                )
+                for (app in newPersonalApps) loadedPackages.add(app.packageName)
+                for (app in newPrivateApps) loadedPackages.add(app.packageName)
+                for (list in newWorkAppsMap.values) {
+                    for (app in list) loadedPackages.add(app.packageName)
+                }
+
+                val desiredPack = _selectedIconPack.value ?: IconPackManager.activePackageName
                 val newlyUnlockedSecondary = (!hadPrivateBefore && newPrivateApps.isNotEmpty()) ||
                     (newWorkAppsMap.keys - prevWorkUsers).isNotEmpty()
-                if (newlyUnlockedSecondary) {
+                if (newlyUnlockedSecondary ||
+                    (desiredPack != null && IconPackManager.needsReloadFor(
+                        desiredPackage = desiredPack,
+                        currentLoadedPackages = loadedPackages,
+                        isUnlocked = context.isUserUnlockedSafe()
+                    ))
+                ) {
                     reloadIconPackForSecondaryProfileChange()
                     if (!isActive || profileStateGeneration != loadGen) return@launch
                 }
@@ -3881,8 +4009,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val keysToPrewarm = (actionsManager.favorites.value + actionsManager.history.value).distinct()
                 prewarmIcons(keysToPrewarm)
 
-                // Wait for any in-flight icon pack parse before indexing colors so stock icons
-                // are never committed under the icon pack's version hash (SEAM-07)
+                // Wait for any in-flight icon pack parse or Direct Boot unlock reload before indexing colors
+                // so stock icons are never committed under the icon pack's version hash (SEAM-07)
+                val pendingUnlockJob = unlockJob
+                if (pendingUnlockJob != null && pendingUnlockJob !== coroutineContext[Job] && isUnlockIconPackLoading) {
+                    try { pendingUnlockJob.join() } catch (_: Throwable) {}
+                }
                 val pendingIconPackJob = iconPackLoadJob
                 if (pendingIconPackJob != null && pendingIconPackJob !== coroutineContext[Job]) {
                     try { pendingIconPackJob.join() } catch (_: Throwable) {}
