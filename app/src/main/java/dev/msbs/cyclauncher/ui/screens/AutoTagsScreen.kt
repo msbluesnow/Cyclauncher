@@ -247,7 +247,10 @@ fun AutoTagsScreen(
 
                     val step3InteractionSource = remember { MutableInteractionSource() }
                     Button(
-                        onClick = { importTaggedLauncher.launch("*/*") },
+                        onClick = {
+                            viewModel.dismissImportPreviews()
+                            importTaggedLauncher.launch("*/*")
+                        },
                         interactionSource = step3InteractionSource,
                         colors = ButtonDefaults.buttonColors(containerColor = accentColor.color),
                         shape = RoundedCornerShape(12.dp),

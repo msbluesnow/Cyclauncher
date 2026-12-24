@@ -3,6 +3,7 @@ package dev.msbs.cyclauncher
 import dev.msbs.cyclauncher.model.PinnedShortcutJsonCodec
 import dev.msbs.cyclauncher.model.PinnedShortcutRecord
 import dev.msbs.cyclauncher.model.ProfileType
+import dev.msbs.cyclauncher.model.isVisible
 import dev.msbs.cyclauncher.model.ShortcutKey
 import dev.msbs.cyclauncher.model.canPersistShortcutPin
 import dev.msbs.cyclauncher.model.computeTargetOsPinnedIds
@@ -55,6 +56,7 @@ object ShortcutContractsTest {
 
     fun runAll(): Int {
         assertionCount = 0
+        testProfileVisibility()
         testShortcutKeyRoundTrips()
         testShortcutKeyRejections()
         testComputeTargetOsPinnedIds()
@@ -62,6 +64,21 @@ object ShortcutContractsTest {
         testPinnedShortcutJsonCodecRoundTripAndEscaping()
         testPinnedShortcutJsonCodecRecomputationAndBounds()
         return assertionCount
+    }
+
+    private fun testProfileVisibility() {
+        val records = listOf(0L to ProfileType.PERSONAL, 10L to ProfileType.WORK, 11L to ProfileType.PRIVATE)
+        fun visible(unlocked: Set<Long>, privateSerial: Long?, locked: Boolean) = records
+            .filter { (serial, type) -> type.isVisible(serial, unlocked, privateSerial, locked) }
+            .map { (serial, _) -> ShortcutKey.encode(serial, "com.example.same", "same") }
+        val all = visible(setOf(10L, 11L), 11L, false)
+        checkEquals(3, all.distinct().size, "separate shortcuts with identical package and ID")
+        checkEquals(all.take(1), visible(emptySet(), 11L, true), "both profiles paused")
+        checkEquals(all.take(2), visible(setOf(10L, 11L), 11L, true), "private lock beats stale availability")
+        checkEquals(all.take(2), visible(setOf(10L, 11L), null, false), "unknown private serial")
+        checkEquals(all.take(2), visible(setOf(10L, 11L), 12L, false), "previous private space")
+        checkEquals(listOf(all.first(), all.last()), visible(setOf(11L), 11L, false), "work pause")
+        checkEquals(all, visible(setOf(10L, 11L), 11L, false), "resume restores retained pins")
     }
 
     private fun testShortcutKeyRoundTrips() {

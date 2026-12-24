@@ -1,6 +1,7 @@
 package dev.msbs.cyclauncher
 
 import dev.msbs.cyclauncher.model.HighlightSwipe
+import dev.msbs.cyclauncher.data.ImportPreviewLoader
 import dev.msbs.cyclauncher.data.AppActionsManager
 import dev.msbs.cyclauncher.data.AppColorManager
 import dev.msbs.cyclauncher.model.AppColorBucket
@@ -12,6 +13,7 @@ import dev.msbs.cyclauncher.data.TagsBackupPreview
 import dev.msbs.cyclauncher.model.AppInfo
 import dev.msbs.cyclauncher.model.AppShortcut
 import dev.msbs.cyclauncher.model.ProfileType
+import dev.msbs.cyclauncher.model.isVisible
 import dev.msbs.cyclauncher.model.FavoriteItem
 import dev.msbs.cyclauncher.model.HighlightSection
 import dev.msbs.cyclauncher.model.PinnedShortcutRecord
@@ -54,6 +56,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.*
@@ -149,6 +152,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val prefsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "LauncherPrefsThread").apply { isDaemon = true }
     }
+    private val prefsDispatcher = prefsExecutor.asCoroutineDispatcher()
     @Volatile
     private var isCleared = false
 
@@ -187,7 +191,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * Flushes all queued preferences and storage writes synchronously to disk before process exit/relaunch.
      */
     @SuppressLint("ApplySharedPref")
-    fun flushPendingPersistence() {
+    suspend fun flushPendingPersistence() {
+        restoringBackup.first { !it }
         if (!isCleared && !prefsExecutor.isShutdown) {
             try {
                 val future = prefsExecutor.submit {
@@ -417,8 +422,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val inFlightPinToggleKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile
     private var cachedHasLockedSecondaryProfile: Boolean = false
-    @Volatile
-    private var activeUnlockedProfileSerials: Set<Long> = emptySet()
+    private val unlockedSerials = MutableStateFlow<Set<Long>>(emptySet())
     @Volatile
     private var hasKnownPrivateSpace: Boolean = false
 
@@ -444,20 +448,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return serial
     }
 
-    private fun isProfileUnlocked(userManager: UserManager?, profile: UserHandle): Boolean {
+    private fun isProfileLockedOrQuiet(userManager: UserManager?, profile: UserHandle): Boolean {
         if (userManager == null) return true
         return try {
-            userManager.isUserUnlocked(profile)
-        } catch (_: Throwable) {
+            userManager.isQuietModeEnabled(profile) || !userManager.isUserUnlocked(profile)
+        } catch (_: RuntimeException) {
+            // Access may have been revoked during the query.
             true
         }
-    }
-
-    private fun isProfileLockedOrQuiet(userManager: UserManager?, profile: UserHandle): Boolean {
-        if (userManager == null) return false
-        val isQuiet = try { userManager.isQuietModeEnabled(profile) } catch (_: Throwable) { false }
-        val isUnlocked = isProfileUnlocked(userManager, profile)
-        return isQuiet || !isUnlocked
     }
 
     private fun markKnownPrivateSpaceIfNeeded() {
@@ -552,7 +550,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (tracked != null) {
             val serial = tracked.second
             if (serial >= 0L) {
-                if (serial !in activeUnlockedProfileSerials) return true
+                if (serial !in unlockedSerials.value) return true
                 val privateUser = _privateSpaceUser.value
                 if (privateUser != null && _isPrivateSpaceLocked.value && profileSerialCache[privateUser] == serial) {
                     return true
@@ -747,6 +745,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onProfileRemoved(user: UserHandle) {
         val serial = profileSerialCache.remove(user) ?: ShortcutHelper.resolveUserSerial(getShortcutServiceContext(), user)
+        unlockedSerials.update { it - serial }
         onProfileAddedOrRemoved()
         if (user == Process.myUserHandle() || serial < 0L) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -823,22 +822,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun onProfileAvailabilityChanged(user: UserHandle, isAvailable: Boolean, forceState: Boolean = false) {
         val profileType = ProfileType.fromUserHandle(safeContext, user)
         val userManager = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
-        val effectiveAvailable = if (forceState) {
-            isAvailable
-        } else if (userManager != null) {
-            !isProfileLockedOrQuiet(userManager, user)
-        } else {
-            isAvailable
-        }
+        val effectiveAvailable = if (forceState) isAvailable else !isProfileLockedOrQuiet(userManager, user)
 
+        // A per-profile load invalidates the current full scan. Never strand the personal
+        // list on cold start or cancel another profile's only outstanding unlock scan.
+        fun needsFullScanLocked() = personalAppsCache.isEmpty() || loadAppsJob?.isCompleted == false ||
+            (profileType != ProfileType.PRIVATE && privateLoadJob?.isCompleted == false) ||
+            workLoadJobs.any { (handle, job) -> handle != user && !job.isCompleted }
+
+        var restartScan = false
         if (profileType == ProfileType.PRIVATE) {
             markKnownPrivateSpaceIfNeeded()
             val prevLocked = _isPrivateSpaceLocked.value
-            _privateSpaceUser.value = user
-            _isPrivateSpaceLocked.value = !effectiveAvailable
             if (!effectiveAvailable) {
                 prewarmJob?.cancel()
                 synchronized(profileJobsLock) {
+                    restartScan = needsFullScanLocked()
+                    _isPrivateSpaceLocked.value = true
+                    _privateSpaceUser.value = user
                     profileStateGeneration += 1L
                     loadAppsJob?.cancel()
                     loadAppsJob = null
@@ -847,7 +848,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 cachedHasLockedSecondaryProfile = true
                 profileSerialCache[user]?.let { serial ->
-                    activeUnlockedProfileSerials = activeUnlockedProfileSerials - serial
+                    unlockedSerials.update { it - serial }
                 }
                 bumpWidgetLockStateVersion()
                 synchronized(cacheLock) {
@@ -863,8 +864,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val eventGen: Long
                 val jobToStart: Job
                 synchronized(profileJobsLock) {
+                    if (needsFullScanLocked()) {
+                        refreshApps(force = true)
+                        return
+                    }
                     profileStateGeneration += 1L
                     eventGen = profileStateGeneration
+                    _privateSpaceUser.value = user
+                    _isPrivateSpaceLocked.value = false
                     privateLoadJob?.cancel()
                     val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                         if (!isActive || _isPrivateSpaceLocked.value || profileStateGeneration != eventGen) return@launch
@@ -876,8 +883,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         ) {
                             return@launch
                         }
-                        synchronized(cacheLock) {
-                            privateAppsCache = loaded
+                        synchronized(profileJobsLock) {
+                            if (!isActive || profileStateGeneration != eventGen) return@launch
+                            synchronized(cacheLock) { privateAppsCache = loaded }
                         }
                         refreshSecondaryProfileLockCache(userManager)
                         updateCombinedApps()
@@ -903,6 +911,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         } else if (profileType == ProfileType.WORK) {
             if (!effectiveAvailable) {
                 synchronized(profileJobsLock) {
+                    restartScan = needsFullScanLocked()
                     profileStateGeneration += 1L
                     loadAppsJob?.cancel()
                     loadAppsJob = null
@@ -910,7 +919,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 }
                 cachedHasLockedSecondaryProfile = true
                 profileSerialCache[user]?.let { serial ->
-                    activeUnlockedProfileSerials = activeUnlockedProfileSerials - serial
+                    unlockedSerials.update { it - serial }
                 }
                 bumpWidgetLockStateVersion()
                 synchronized(cacheLock) {
@@ -923,6 +932,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val eventGen: Long
                 val jobToStart: Job
                 synchronized(profileJobsLock) {
+                    if (needsFullScanLocked()) {
+                        refreshApps(force = true)
+                        return
+                    }
                     profileStateGeneration += 1L
                     eventGen = profileStateGeneration
                     workLoadJobs[user]?.cancel()
@@ -936,8 +949,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                         ) {
                             return@launch
                         }
-                        synchronized(cacheLock) {
-                            workAppsCache[user] = loaded
+                        synchronized(profileJobsLock) {
+                            if (!isActive || profileStateGeneration != eventGen) return@launch
+                            synchronized(cacheLock) { workAppsCache[user] = loaded }
                         }
                         refreshSecondaryProfileLockCache(userManager)
                         updateCombinedApps()
@@ -959,6 +973,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 jobToStart.start()
             }
         }
+        if (restartScan) refreshApps(force = true)
     }
 
     fun checkProfileStateAsync(onStateChanged: (() -> Unit)? = null) {
@@ -1141,8 +1156,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun requestReset() {
         dismissActionMenu()
-        _autoTagsPreview.value = null
-        _tagsBackupPreview.value = null
+        dismissImportPreviews()
         if (_isTempTextSearch.value) {
             _isTempTextSearch.value = false
             _isTextSearchMode.value = (_searchMethod.value == SearchMethod.TEXT)
@@ -1201,7 +1215,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             val shortcuts = withTimeoutOrNull(45L) { queryDeferred.await() } ?: emptyList()
-            if (isActive) {
+            if (isActive && (app.profileType == ProfileType.PERSONAL ||
+                    apps.value.any { it.componentKey == app.componentKey && it.userHandle == app.userHandle })
+            ) {
                 _actionMenuState.value = ActionMenuUiState(
                     app = app,
                     offset = offset,
@@ -1517,7 +1533,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         privateUser: UserHandle?,
         customLabels: Map<String, String>,
         customMappings: Map<String, Char>,
-        unlockedOnly: Boolean = false
+        unlockedOnly: Boolean = false,
+        availableSerials: Set<Long> = unlockedSerials.value
     ): List<AppInfo> {
         if (pinnedMap.isEmpty()) return emptyList()
         val myUser = Process.myUserHandle()
@@ -1538,30 +1555,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
 
         val shortcutContext = getShortcutServiceContext()
-        val activePrivateSerial = if (!isPrivateLocked && privateUser != null) {
-            profileSerialCache[privateUser]
-                ?: ShortcutHelper.resolveUserSerial(shortcutContext, privateUser).takeIf { it >= 0L }?.also {
-                    profileSerialCache[privateUser] = it
-                }
-        } else {
-            null
-        }
-        val unlockedSecondarySerials = activeUnlockedProfileSerials
-        val isPrimaryUnlocked = if (unlockedOnly) shortcutContext.isUserUnlockedSafe() else true
+        val privateSerial = privateUser?.let { profileSerialCache[it] }
+        val isPrimaryUnlocked = !unlockedOnly || shortcutContext.isUserUnlockedSafe()
         val projected = ArrayList<AppInfo>(pinnedMap.size)
 
         for (record in pinnedMap.values) {
-            if (record.profileType == ProfileType.PRIVATE) {
-                if (isPrivateLocked || privateUser == null) continue
-                if (activePrivateSerial != null && record.userSerialNumber != activePrivateSerial) continue
-            }
-            if (unlockedOnly) {
-                when (record.profileType) {
-                    ProfileType.PERSONAL -> if (!isPrimaryUnlocked) continue
-                    ProfileType.WORK -> if (record.userSerialNumber !in unlockedSecondarySerials) continue
-                    ProfileType.PRIVATE -> if (isPrivateLocked || privateUser == null) continue
-                }
-            }
+            if (!record.profileType.isVisible(record.userSerialNumber, availableSerials, privateSerial, isPrivateLocked)) continue
+            if (record.profileType == ProfileType.PERSONAL && !isPrimaryUnlocked) continue
 
             val resolvedUser = when (record.profileType) {
                 ProfileType.PERSONAL -> myUser
@@ -1639,17 +1639,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val installedApps: List<AppInfo>,
         val pinnedShortcuts: Map<String, PinnedShortcutRecord>,
         val isPrivateLocked: Boolean,
-        val privateUser: UserHandle?
+        val privateUser: UserHandle?,
+        val availableSerials: Set<Long>
     )
 
     val apps: StateFlow<List<AppInfo>> = combine(
-        combine(_apps, actionsManager.pinnedShortcuts, _isPrivateSpaceLocked, _privateSpaceUser) { installed, pinned, privLocked, privUser ->
-            AppsProjectionInputs(installed, pinned, privLocked, privUser)
+        combine(_apps, actionsManager.pinnedShortcuts, _isPrivateSpaceLocked, _privateSpaceUser, unlockedSerials) {
+            installed, pinned, privLocked, privUser, available ->
+            AppsProjectionInputs(installed, pinned, privLocked, privUser, available)
         },
         actionsManager.customLabels,
         actionsManager.customCharMappings
     ) { inputs, customLabels, customMappings ->
-        val mappedInstalled = inputs.installedApps.map { app ->
+        val privateSerial = inputs.privateUser?.let { profileSerialCache[it] }
+        val mappedInstalled = inputs.installedApps.mapNotNull { app ->
+            if (!app.profileType.isVisible(app.userSerialNumber, inputs.availableSerials, privateSerial, inputs.isPrivateLocked)) {
+                return@mapNotNull null
+            }
             val customLabel = customLabels[app.componentKey]
             if (customLabel == null) {
                 val searchChar = mapToSearchChar(app.firstSymbol, customMappings)
@@ -1675,7 +1681,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             privateUser = inputs.privateUser,
             customLabels = customLabels,
             customMappings = customMappings,
-            unlockedOnly = false
+            availableSerials = inputs.availableSerials
         )
         val combined = if (visibleShortcuts.isEmpty()) mappedInstalled else mappedInstalled + visibleShortcuts
         if (customLabels.isNotEmpty() || visibleShortcuts.isNotEmpty()) {
@@ -1868,13 +1874,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val highlightSectionOrder: StateFlow<List<HighlightSection>> = _highlightSectionOrder.asStateFlow()
 
     private fun loadHighlightSectionOrder(): List<HighlightSection> {
-        val saved = prefs.getString("highlight_section_order", null)
+        val saved = prefs.safeGetString("highlight_section_order", null)
         val defaultList = HighlightSection.values().toList()
         if (!saved.isNullOrBlank()) {
             val savedList = saved.split(",")
                 .mapNotNull { name ->
                     try { HighlightSection.valueOf(name.trim()) } catch (_: Exception) { null }
                 }
+                .distinct()
             val missing = defaultList.filter { it !in savedList }
             return savedList + missing
         }
@@ -2257,7 +2264,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _tutorialStep = MutableStateFlow(0)
     val tutorialStep: StateFlow<Int> = _tutorialStep
 
-    init {
+    private fun initializeLauncher() {
         loadWidgetProviderMapFromCache()
         reloadSettingsInternal(reloadIconPack = false)
 
@@ -2308,7 +2315,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (newlyAddedMap.isEmpty()) return@collect
 
                 if (newlyAddedMap.values.any {
-                        it.profileType == ProfileType.WORK && it.userSerialNumber !in activeUnlockedProfileSerials
+                        it.profileType == ProfileType.WORK && it.userSerialNumber !in unlockedSerials.value
                     }
                 ) {
                     refreshSecondaryProfileLockCache()
@@ -3206,28 +3213,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun loadAutoTagsPreview(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val preview = actionsManager.parseAutoTags(uri, apps.value.filter { !it.isPinnedShortcut })
-                withContext(Dispatchers.Main) {
-                    _autoTagsPreview.value = preview
-                }
-            } catch (e: Exception) {
-                showToastRes(R.string.toast_parse_tags_failed, e.message ?: "")
-            }
-        }
-    }
+    private val importPreviews = ImportPreviewLoader(viewModelScope)
 
-    fun applyAutoTags() {
-        _autoTagsPreview.value?.let { preview ->
-            actionsManager.applyAutoTags(preview)
-            _autoTagsPreview.value = null
-        }
-    }
-
-    fun dismissAutoTagsPreview() {
+    fun dismissImportPreviews() {
+        importPreviews.cancel()
         _autoTagsPreview.value = null
+        _tagsBackupPreview.value = null
+    }
+
+    fun loadAutoTagsPreview(uri: Uri) {
+        dismissImportPreviews()
+        importPreviews.load(
+            read = { actionsManager.parseAutoTags(uri, apps.value.filter { !it.isPinnedShortcut }) },
+            publish = { _autoTagsPreview.value = it },
+            onFailure = { showImportError(R.string.toast_parse_tags_failed, it) }
+        )
+    }
+
+    fun applyAutoTags(preview: AutoTagsPreview) {
+        if (_autoTagsPreview.value !== preview) return
+        dismissImportPreviews()
+        actionsManager.applyAutoTags(preview)
     }
 
     private val _tagsBackupPreview = MutableStateFlow<TagsBackupPreview?>(null)
@@ -3246,32 +3252,42 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loadTagsBackupPreview(uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
+        if (_restoringBackup.value) return
+        dismissImportPreviews()
+        importPreviews.load(
+            read = { actionsManager.parseTagsBackup(uri) },
+            publish = { _tagsBackupPreview.value = it },
+            onFailure = { showImportError(R.string.toast_parse_tags_file_failed, it) }
+        )
+    }
+
+    private fun showImportError(resId: Int, failure: Exception) {
+        val app = getApplication<Application>()
+        Toast.makeText(app, app.getString(resId, failure.message.orEmpty()), Toast.LENGTH_SHORT).show()
+    }
+
+    private val _restoringBackup = MutableStateFlow(false)
+    val restoringBackup = _restoringBackup.asStateFlow()
+
+    fun applyTagsBackup(preview: TagsBackupPreview) {
+        if (_tagsBackupPreview.value !== preview || _restoringBackup.value) return
+        viewModelScope.launch {
+            _restoringBackup.value = true
             try {
-                val preview = actionsManager.parseTagsBackup(uri)
-                withContext(Dispatchers.Main) {
-                    _tagsBackupPreview.value = preview
+                // Keep confirmation modal until earlier setting writes and this restore finish.
+                withContext(prefsDispatcher) {
+                    actionsManager.applyTagsBackup(preview, apps.value.filter { !it.isPinnedShortcut }) { lang ->
+                        _pendingLanguageChange.tryEmit(lang)
+                    }
                 }
-            } catch (e: Exception) {
-                showToastRes(R.string.toast_parse_tags_file_failed, e.message ?: "")
+                reloadSettings()
+                refreshDynamicWallpaperColor(safeContext)
+                reconcilePinnedShortcutsAsync()
+            } finally {
+                if (_tagsBackupPreview.value === preview) _tagsBackupPreview.value = null
+                _restoringBackup.value = false
             }
         }
-    }
-
-    fun applyTagsBackup() {
-        _tagsBackupPreview.value?.let { preview ->
-            actionsManager.applyTagsBackup(preview, apps.value.filter { !it.isPinnedShortcut }) { restoredLang ->
-                _pendingLanguageChange.tryEmit(restoredLang)
-            }
-            reloadSettings()
-            refreshDynamicWallpaperColor(safeContext)
-            reconcilePinnedShortcutsAsync()
-            _tagsBackupPreview.value = null
-        }
-    }
-
-    fun dismissTagsBackupPreview() {
-        _tagsBackupPreview.value = null
     }
 
     val customCharMappings: StateFlow<Map<String, Char>> = actionsManager.customCharMappings
@@ -3471,43 +3487,36 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun refreshSecondaryProfileLockCache(
         userManager: UserManager? = safeContext.getSystemService(Context.USER_SERVICE) as? UserManager
     ): Boolean {
-        val um = userManager ?: run {
-            val changed = cachedHasLockedSecondaryProfile || activeUnlockedProfileSerials.isNotEmpty()
-            cachedHasLockedSecondaryProfile = false
-            activeUnlockedProfileSerials = emptySet()
-            if (changed) {
-                bumpWidgetLockStateVersion()
-            }
-            return false
-        }
+        val generation = profileStateGeneration
+        val available = HashSet<Long>()
+        var anyLocked = false
         val myUser = Process.myUserHandle()
-        return try {
-            val profiles = um.userProfiles
-            val unlockedSerials = HashSet<Long>()
-            var anyLocked = false
-            for (profile in profiles) {
+        try {
+            if (userManager == null) anyLocked = true
+            for (profile in userManager?.userProfiles.orEmpty()) {
                 if (profile == myUser) continue
-                val serial = try { um.getSerialNumberForUser(profile) } catch (_: Throwable) { -1L }
-                if (serial >= 0L) {
-                    profileSerialCache[profile] = serial
-                }
-                val isLocked = isProfileLockedOrQuiet(um, profile)
-                if (isLocked) {
+                val serial = userManager?.getSerialNumberForUser(profile) ?: -1L
+                if (serial >= 0L) profileSerialCache[profile] = serial
+                if (serial < 0L || isProfileLockedOrQuiet(userManager, profile)) {
                     anyLocked = true
-                } else if (serial >= 0L) {
-                    unlockedSerials.add(serial)
+                } else {
+                    available.add(serial)
                 }
             }
-            val changed = cachedHasLockedSecondaryProfile != anyLocked || activeUnlockedProfileSerials != unlockedSerials
-            activeUnlockedProfileSerials = unlockedSerials
-            cachedHasLockedSecondaryProfile = anyLocked
-            if (changed) {
+        } catch (_: RuntimeException) {
+            available.clear()
+            anyLocked = true
+        }
+
+        synchronized(profileJobsLock) {
+            if (generation != profileStateGeneration) return true
+            if (cachedHasLockedSecondaryProfile != anyLocked || unlockedSerials.value != available) {
+                unlockedSerials.value = available
+                cachedHasLockedSecondaryProfile = anyLocked
                 bumpWidgetLockStateVersion()
             }
-            anyLocked
-        } catch (_: Throwable) {
-            cachedHasLockedSecondaryProfile
         }
+        return anyLocked
     }
 
     private fun hasAnyLockedSecondaryProfile(): Boolean {
@@ -3741,13 +3750,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var privateAppsCache: List<AppInfo> = emptyList()
 
     private fun updateCombinedApps() {
-        val combined = synchronized(cacheLock) {
+        synchronized(cacheLock) {
             val workApps = workAppsCache.values.flatten()
-            (personalAppsCache + workApps + privateAppsCache)
+            _apps.value = (personalAppsCache + workApps + privateAppsCache)
                 .distinctBy { it.componentKey }
                 .sortedBy { it.normalizedLabel }
         }
-        _apps.value = combined
     }
 
     private fun loadAppsForProfile(
@@ -3830,18 +3838,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private var loadAppsJob: kotlinx.coroutines.Job? = null
 
-    @Volatile
-    private var _cachedWidgetGroups: List<dev.msbs.cyclauncher.ui.components.AppWidgetGroup>? = null
-
-    suspend fun getWidgetGroups(): List<dev.msbs.cyclauncher.ui.components.AppWidgetGroup> = withContext(Dispatchers.IO) {
-        _cachedWidgetGroups?.let { return@withContext it }
-        val loaded = dev.msbs.cyclauncher.ui.components.discoverAppWidgetGroups(safeContext, _apps.value)
-        _cachedWidgetGroups = loaded
-        loaded
+    // Each discovery owns its cache. A late result can only populate the old generation.
+    private fun newWidgetCatalog() = dev.msbs.cyclauncher.widget.WidgetCatalog {
+        dev.msbs.cyclauncher.ui.components.discoverAppWidgetGroups(safeContext, _apps.value)
     }
 
+    private val currentCatalog = MutableStateFlow(newWidgetCatalog())
+    internal val widgetCatalog = currentCatalog.asStateFlow()
+
     fun invalidateWidgetGroupsCache() {
-        _cachedWidgetGroups = null
+        currentCatalog.value = newWidgetCatalog()
     }
 
     private fun loadInstalledApps() {
@@ -3960,23 +3966,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
 
-                if (!isActive || profileStateGeneration != loadGen) return@launch
-
-                val prevPrivateUser = _privateSpaceUser.value
-                val prevPrivateLocked = _isPrivateSpaceLocked.value
+                val prevPrivateUser: UserHandle?
+                val prevPrivateLocked: Boolean
                 val hadPrivateBefore: Boolean
                 val prevWorkUsers: Set<UserHandle>
-                synchronized(cacheLock) {
-                    hadPrivateBefore = privateAppsCache.isNotEmpty()
-                    prevWorkUsers = workAppsCache.keys.toSet()
-                    personalAppsCache = newPersonalApps
-                    workAppsCache.clear()
-                    workAppsCache.putAll(newWorkAppsMap)
-                    privateAppsCache = newPrivateApps
+                synchronized(profileJobsLock) {
+                    if (!isActive || profileStateGeneration != loadGen) return@launch
+                    prevPrivateUser = _privateSpaceUser.value
+                    prevPrivateLocked = _isPrivateSpaceLocked.value
+                    synchronized(cacheLock) {
+                        hadPrivateBefore = privateAppsCache.isNotEmpty()
+                        prevWorkUsers = workAppsCache.keys.toSet()
+                        personalAppsCache = newPersonalApps
+                        workAppsCache.clear()
+                        workAppsCache.putAll(newWorkAppsMap)
+                        privateAppsCache = newPrivateApps
+                    }
+                    _privateSpaceUser.value = foundPrivateUser
+                    _isPrivateSpaceLocked.value = privateLocked
                 }
-
-                _privateSpaceUser.value = foundPrivateUser
-                _isPrivateSpaceLocked.value = privateLocked
                 if (prevPrivateLocked != privateLocked) {
                     bumpWidgetLockStateVersion()
                 }
@@ -4167,14 +4175,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // Keep startup after all property initializers. Settings invalidate the catalog immediately
+    // and concurrent app loading needs the profile caches and lock even on a cold start.
+    init {
+        initializeLauncher()
+    }
+
     override fun onCleared() {
         super.onCleared()
         isCleared = true
         actionMenuJob?.cancel()
         reconcileShortcutsJob?.cancel()
         widgetHostDeleter = null
+        // The process-wide actions manager outlives this ViewModel. Drain off the main thread.
+        prefsExecutor.execute { actionsManager.flushPendingWrites() }
         prefsExecutor.shutdown()
-        actionsManager.flushPendingWrites()
     }
 }
 
@@ -4198,21 +4213,21 @@ private fun SharedPreferences.getNullableInt(key: String): Int? {
     return parsed.takeIf { it != -1 }
 }
 
-private fun SharedPreferences.safeGetBoolean(key: String, default: Boolean): Boolean = try {
+internal fun SharedPreferences.safeGetBoolean(key: String, default: Boolean): Boolean = try {
     getBoolean(key, default)
 } catch (_: ClassCastException) {
     (all[key] as? String)?.lowercase()?.toBooleanStrictOrNull() ?: default
 }
 
-private fun SharedPreferences.safeGetFloat(key: String, default: Float): Float = try {
-    getFloat(key, default)
+internal fun SharedPreferences.safeGetFloat(key: String, default: Float): Float = try {
+    getFloat(key, default).takeIf { it.isFinite() } ?: default
 } catch (_: ClassCastException) {
     (all[key] as? String)?.toFloatOrNull()?.takeIf { it.isFinite() }
         ?: (all[key] as? Number)?.toFloat()?.takeIf { it.isFinite() }
         ?: default
 }
 
-private fun SharedPreferences.safeGetString(key: String, default: String?): String? = try {
+internal fun SharedPreferences.safeGetString(key: String, default: String?): String? = try {
     getString(key, default)
 } catch (_: ClassCastException) {
     all[key]?.toString() ?: default

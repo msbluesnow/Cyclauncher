@@ -44,3 +44,15 @@ enum class ProfileType {
         }
     }
 }
+
+/** A cached handle alone does not grant visibility. Private Space must also match its live serial. */
+internal fun ProfileType.isVisible(
+    serial: Long,
+    unlocked: Set<Long>,
+    privateSerial: Long?,
+    privateLocked: Boolean
+): Boolean = when (this) {
+    ProfileType.PERSONAL -> true
+    ProfileType.WORK -> serial in unlocked && serial != privateSerial
+    ProfileType.PRIVATE -> !privateLocked && serial == privateSerial && serial in unlocked
+}

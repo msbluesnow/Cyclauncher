@@ -713,8 +713,9 @@ object ShortcutHelper {
                     ProfileType.WORK -> {
                         val workUser = try {
                             userManager.getUserForSerialNumber(record.userSerialNumber)
-                        } catch (_: Throwable) {
-                            null
+                        } catch (_: RuntimeException) {
+                            // A failed lookup is not evidence that the work profile was removed.
+                            continue
                         }
                         if (workUser == null || workUser !in visibleProfiles) {
                             // Work profile is never hidden from userProfiles; absence means deleted

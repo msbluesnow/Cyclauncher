@@ -85,7 +85,10 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     doLast {
         val testTask = this as org.gradle.api.tasks.testing.Test
         val contractTests = listOf(
+            "dev/msbs/cyclauncher/BackupSettingsTestKt.class" to "dev.msbs.cyclauncher.BackupSettingsTestKt",
+            "dev/msbs/cyclauncher/ImportPreviewTestKt.class" to "dev.msbs.cyclauncher.ImportPreviewTestKt",
             "dev/msbs/cyclauncher/HighlightSwipeTestKt.class" to "dev.msbs.cyclauncher.HighlightSwipeTestKt",
+            "dev/msbs/cyclauncher/WidgetCatalogTestKt.class" to "dev.msbs.cyclauncher.WidgetCatalogTestKt",
             "dev/msbs/cyclauncher/WidgetPolicyTestKt.class" to "dev.msbs.cyclauncher.WidgetPolicyTestKt",
             "dev/msbs/cyclauncher/ShortcutContractsTestKt.class" to "dev.msbs.cyclauncher.ShortcutContractsTestKt",
             "dev/msbs/cyclauncher/IconPackStatePolicyTestKt.class" to "dev.msbs.cyclauncher.IconPackStatePolicyTestKt"

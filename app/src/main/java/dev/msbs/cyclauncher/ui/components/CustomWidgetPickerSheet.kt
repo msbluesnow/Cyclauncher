@@ -117,11 +117,18 @@ private object WidgetPreviewBitmapCache {
 
     fun get(key: WidgetPreviewCacheKey): ImageBitmap? = cache.get(key)
 
-    fun put(key: WidgetPreviewCacheKey, bitmap: ImageBitmap) {
-        cache.put(key, bitmap)
+    @Volatile
+    var generation = 0L
+        private set
+
+    @Synchronized
+    fun put(key: WidgetPreviewCacheKey, bitmap: ImageBitmap, startedAt: Long) {
+        if (generation == startedAt) cache.put(key, bitmap)
     }
 
+    @Synchronized
     fun clear() {
+        generation++
         cache.evictAll()
     }
 }
@@ -190,7 +197,14 @@ suspend fun discoverAppWidgetGroups(context: Context, apps: List<AppInfo>): List
     val pm = context.packageManager
     val userManager = context.getSystemService(Context.USER_SERVICE) as? android.os.UserManager
     val myUserHandle = android.os.Process.myUserHandle()
-    val profiles = userManager?.userProfiles?.ifEmpty { listOf(myUserHandle) } ?: listOf(myUserHandle)
+    val profiles = try {
+        userManager?.userProfiles.orEmpty().filter { profile ->
+            profile == myUserHandle || (userManager != null && userManager.isUserUnlocked(profile) &&
+                !userManager.isQuietModeEnabled(profile))
+        }.ifEmpty { listOf(myUserHandle) }
+    } catch (_: RuntimeException) {
+        listOf(myUserHandle)
+    }
 
     val providers = mutableListOf<AppWidgetProviderInfo>()
 
@@ -230,6 +244,7 @@ suspend fun discoverAppWidgetGroups(context: Context, apps: List<AppInfo>): List
     val appsByPackageAndProfile = installedApps.associateBy { it.packageName to it.userHandle }
     val personalAppsByPackage = installedApps.filter { it.userHandle == myUserHandle }.associateBy { it.packageName }
     providers
+        .filter { it.safeProfile() in profiles }
         .distinctBy { it.provider.flattenToString() to it.safeProfile() }
         .groupBy { it.provider.packageName to it.safeProfile() }
         .map { (pkgAndProfile, widgetList) ->
@@ -298,15 +313,12 @@ fun CustomWidgetPickerSheet(
     var searchQuery by remember { mutableStateOf("") }
 
     // Load and group all installed widget providers by app asynchronously on Dispatchers.IO, cached via ViewModel if available
-    val allGroupsState = produceState<List<AppWidgetGroup>?>(initialValue = null, key1 = apps, key2 = viewModel) {
-        value = if (viewModel != null) {
-            viewModel.getWidgetGroups()
-        } else {
-            discoverAppWidgetGroups(context, apps)
-        }
+    val catalog = viewModel?.widgetCatalog?.collectAsState()?.value
+    val allGroups = key(catalog) {
+        produceState<List<AppWidgetGroup>?>(initialValue = null, key1 = apps) {
+            value = catalog?.get() ?: discoverAppWidgetGroups(context, apps)
+        }.value
     }
-
-    val allGroups = allGroupsState.value
 
     val filteredGroups = remember(searchQuery, allGroups) {
         if (allGroups == null) {
@@ -663,6 +675,7 @@ private fun SingleWidgetPreviewCard(
             value = cached
             return@produceState
         }
+        val generation = WidgetPreviewBitmapCache.generation
         val loaded = withContext(Dispatchers.IO) {
             try {
                 val drawable = widgetInfo.loadPreviewImage(context, 0)
@@ -674,7 +687,7 @@ private fun SingleWidgetPreviewCard(
             }
         }
         if (loaded != null) {
-            WidgetPreviewBitmapCache.put(cacheKey, loaded)
+            WidgetPreviewBitmapCache.put(cacheKey, loaded, generation)
         }
         value = loaded
     }

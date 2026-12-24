@@ -210,7 +210,10 @@ fun SettingsScreen(
     if (showAutoTagsScreen) {
         AutoTagsScreen(
             viewModel = viewModel,
-            onBack = { showAutoTagsScreen = false }
+            onBack = {
+                viewModel.dismissImportPreviews()
+                showAutoTagsScreen = false
+            }
         )
         return
     }
@@ -377,7 +380,10 @@ fun SettingsScreen(
                             shadowColorOverride = shadowColorOverride,
                             shadow = shadow,
                             onExportBackup = { exportBackupLauncher.launch("cyclauncher_backup.json") },
-                            onImportBackup = { importBackupLauncher.launch("*/*") },
+                            onImportBackup = {
+                                viewModel.dismissImportPreviews()
+                                importBackupLauncher.launch("*/*")
+                            },
                             onOpenAutoTags = { showAutoTagsScreen = true }
                         )
 

@@ -113,19 +113,11 @@ class PinShortcutActivity : ComponentActivity() {
         val safeCtx = getSafeStorageContext()
         val prefs = safeCtx.getSharedPreferences("launcher_prefs", Context.MODE_PRIVATE)
         val popupTheme = PopupTheme.fromName(
-            prefs.getString("popup_theme", PopupTheme.DARK.name) ?: PopupTheme.DARK.name
+            prefs.safeGetString("popup_theme", PopupTheme.DARK.name) ?: PopupTheme.DARK.name
         )
-        val popupAlpha = try {
-            prefs.getFloat("popup_alpha", 0.81f).coerceIn(0f, 1f)
-        } catch (_: Throwable) {
-            0.81f
-        }
-        val animationsEnabled = try {
-            prefs.getBoolean("animations_enabled", true)
-        } catch (_: Throwable) {
-            true
-        }
-        val savedAccent = prefs.getString("accent_color", AccentColor.SKY.name) ?: AccentColor.SKY.name
+        val popupAlpha = prefs.safeGetFloat("popup_alpha", 0.81f).coerceIn(0f, 1f)
+        val animationsEnabled = prefs.safeGetBoolean("animations_enabled", true)
+        val savedAccent = prefs.safeGetString("accent_color", AccentColor.SKY.name) ?: AccentColor.SKY.name
         val accentColor = if (savedAccent == "WALLPAPER") {
             val cachedTheme = AccentColor.getCachedWallpaperTheme()
                 ?: AccentColor.loadPersistedWallpaperTheme(safeCtx)
@@ -138,7 +130,7 @@ class PinShortcutActivity : ComponentActivity() {
             AccentColor.fromName(savedAccent, null)
         }
         val buttonTextColor = PrimaryTextColor.fromName(
-            prefs.getString("button_text_color", PrimaryTextColor.BLACK.name) ?: PrimaryTextColor.BLACK.name
+            prefs.safeGetString("button_text_color", PrimaryTextColor.BLACK.name) ?: PrimaryTextColor.BLACK.name
         )
 
         val actionsManager = AppActionsManager.getInstance(this)

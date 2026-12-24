@@ -238,16 +238,22 @@ class AppActionsManager private constructor(context: Context) {
         return _favorites.value.contains(componentKey)
     }
 
-    private val _isHistoryPaused = MutableStateFlow<Boolean>(prefs.getBoolean("is_history_paused", false))
+    private fun loadHistoryPaused(): Boolean = try {
+        prefs.getBoolean("is_history_paused", false)
+    } catch (_: ClassCastException) {
+        // Older restores could persist the flag as a string.
+        (prefs.all["is_history_paused"] as? String)?.trim().toBoolean()
+    }
+
+    private val _isHistoryPaused = MutableStateFlow(loadHistoryPaused())
     val isHistoryPaused: StateFlow<Boolean> = _isHistoryPaused
 
     fun toggleHistoryPaused(): Boolean {
         val newVal = synchronized(stateLock) {
             val next = !_isHistoryPaused.value
+            // Update memory under the same lock as restore. apply() still writes to disk asynchronously.
+            prefs.edit().putBoolean("is_history_paused", next).apply()
             _isHistoryPaused.value = next
-            enqueueStorageWrite {
-                prefs.edit().putBoolean("is_history_paused", next).apply()
-            }
             next
         }
         showToast(context.getString(if (newVal) R.string.toast_history_recording_paused else R.string.toast_history_recording_resumed))
@@ -313,7 +319,7 @@ class AppActionsManager private constructor(context: Context) {
             _tagAppOrders.value = loadTagAppOrders()
             _customCharMappings.value = loadCustomCharMappings()
             _pinnedShortcuts.value = loadPinnedShortcuts()
-            _isHistoryPaused.value = prefs.getBoolean("is_history_paused", false)
+            _isHistoryPaused.value = loadHistoryPaused()
             _recentlyUpdated.value = loadRecentlyUpdated()
             _searchHistory.value = loadSearchHistory()
         }
@@ -1388,7 +1394,9 @@ class AppActionsManager private constructor(context: Context) {
         installedApps: List<AppInfo> = emptyList(),
         onLanguageRestored: ((String) -> Unit)? = null
     ) {
-        var languageToApply: String? = null
+        // Validate even manually constructed previews before changing tags, shortcuts or preferences.
+        val settings = BackupSettings.decode(preview.settings)
+        val languageToApply = (settings["pref_app_language"] ?: settings["app_language"]) as? String
         var restoredShortcutsCount = 0
 
         val installedOnlyApps = installedApps.filter { !it.isPinnedShortcut }
@@ -1621,64 +1629,20 @@ class AppActionsManager private constructor(context: Context) {
                 saveCustomCharMappingsLocked(current)
             }
 
-            if (preview.settings.isNotEmpty()) {
+            if (settings.isNotEmpty()) {
                 val editor = prefs.edit()
-                val existingPrefs = prefs.all
-                preview.settings.forEach { (key, value) ->
-                    if (key == "pref_app_language" || key == "app_language") {
-                        languageToApply = value
-                        return@forEach
-                    }
-                    if (key in LauncherBackupManager.INTERNAL_PREF_KEYS) {
-                        return@forEach
-                    }
-                    if (key == "icon_pack_package") {
-                        if (value.isEmpty()) {
-                            editor.remove("icon_pack_package")
-                        } else if (LauncherBackupManager.isValidPackageName(value)) {
-                            editor.putString("icon_pack_package", value)
-                        }
-                        return@forEach
-                    }
-                    val existingVal = existingPrefs[key]
+                settings.forEach { (key, value) ->
                     when {
-                        existingVal is Boolean -> {
-                            value.lowercase().toBooleanStrictOrNull()?.let { editor.putBoolean(key, it) }
-                        }
-                        existingVal is Int -> {
-                            value.toIntOrNull()?.let { editor.putInt(key, it) }
-                        }
-                        existingVal is Long -> {
-                            value.toLongOrNull()?.let { editor.putLong(key, it) }
-                        }
-                        existingVal is Float -> {
-                            value.toFloatOrNull()?.takeIf { it.isFinite() }?.let { editor.putFloat(key, it) }
-                        }
-                        value.equals("true", ignoreCase = true) -> editor.putBoolean(key, true)
-                        value.equals("false", ignoreCase = true) -> editor.putBoolean(key, false)
-                        key.endsWith("_id") ||
-                            key.endsWith("_height") ||
-                            key.endsWith("_step") ||
-                            key == "cached_colors_algo_version" -> {
-                            value.toIntOrNull()?.let { editor.putInt(key, it) }
-                        }
-                        key.endsWith("_version") -> {
-                            value.toLongOrNull()?.let { editor.putLong(key, it) }
-                        }
-                        key.endsWith("_alpha") ||
-                            key.contains("ratio") ||
-                            key.endsWith("_fraction") ||
-                            key.endsWith("_offset_x") ||
-                            key.endsWith("_offset_y") -> {
-                            value.toFloatOrNull()?.takeIf { it.isFinite() }?.let { editor.putFloat(key, it) }
-                        }
-                        else -> {
-                            editor.putString(key, value)
-                        }
+                        key == "pref_app_language" || key == "app_language" -> return@forEach
+                        key == "icon_pack_package" && value == "" -> editor.remove(key)
+                        value is Boolean -> editor.putBoolean(key, value)
+                        value is Int -> editor.putInt(key, value)
+                        value is Float -> editor.putFloat(key, value)
+                        value is String -> editor.putString(key, value)
                     }
                 }
                 editor.apply()
-                _isHistoryPaused.value = prefs.getBoolean("is_history_paused", false)
+                (settings["is_history_paused"] as? Boolean)?.let { _isHistoryPaused.value = it }
             }
         }
 
@@ -1705,7 +1669,7 @@ class AppActionsManager private constructor(context: Context) {
         if (restoredShortcutsCount > 0) {
             parts.add(context.getString(R.string.toast_backup_import_shortcuts, restoredShortcutsCount))
         }
-        if (preview.settings.isNotEmpty()) {
+        if (settings.isNotEmpty()) {
             parts.add(context.getString(R.string.toast_backup_import_settings))
         }
         val msg = if (parts.isNotEmpty()) parts.joinToString(", ") else context.getString(R.string.toast_backup_imported_success)

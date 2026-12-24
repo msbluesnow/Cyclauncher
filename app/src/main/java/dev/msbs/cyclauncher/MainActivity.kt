@@ -396,8 +396,7 @@ class MainActivity : ComponentActivity() {
                         showRenameDialogFor = null
                         showTagDialogFor = null
                         tagToEditForDialog = null
-                        viewModel.dismissAutoTagsPreview()
-                        viewModel.dismissTagsBackupPreview()
+                        viewModel.dismissImportPreviews()
                     }
 
                     LaunchedEffect(Unit) {
@@ -462,6 +461,10 @@ class MainActivity : ComponentActivity() {
                         derivedStateOf { isHighlightScreenVisible || isSearchActive }
                     }
 
+                    LaunchedEffect(isSettingsActive) {
+                        if (!isSettingsActive) viewModel.dismissImportPreviews()
+                    }
+
                     LaunchedEffect(isSearchActive) {
                         if (!isSearchActive) {
                             viewModel.resetSearchFilters()
@@ -490,7 +493,9 @@ class MainActivity : ComponentActivity() {
                             if (isHighlightScreenVisible) {
                                 dismissTransientDialogs()
                             }
-                            try { currentHost?.startListening() } catch (_: Exception) {}
+                            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                                try { currentHost?.startListening() } catch (_: Exception) {}
+                            }
                         } else {
                             try { currentHost?.stopListening() } catch (_: Exception) {}
                         }
@@ -612,6 +617,7 @@ class MainActivity : ComponentActivity() {
                                         viewModel = viewModel,
                                         enabled = isSettingsActive && !isWinterGameOpen,
                                         onBack = {
+                                            viewModel.dismissImportPreviews()
                                             scope.launch { horizontalPagerState.scrollToPageCompat(0, animationsEnabled, fastAnimSpec) }
                                         },
                                         onOpenWinterGame = { isWinterGameOpen = true }
@@ -1467,11 +1473,12 @@ private fun BaseLauncherConfirmDialog(
     popupTheme: PopupTheme = PopupTheme.DARK,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dialogShape = RoundedCornerShape(20.dp)
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (enabled) onDismiss() },
         modifier = Modifier.border(1.dp, popupTheme.borderColor, dialogShape),
         tonalElevation = 0.dp,
         title = {
@@ -1487,6 +1494,7 @@ private fun BaseLauncherConfirmDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                enabled = enabled,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = accentColor.color,
                     contentColor = buttonTextColor.color
@@ -1499,6 +1507,7 @@ private fun BaseLauncherConfirmDialog(
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
+                enabled = enabled,
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text(stringResource(R.string.common_cancel), color = popupTheme.secondaryContentColor)
@@ -1558,6 +1567,7 @@ private fun AutoTagsConfirmDialog(
 @Composable
 private fun TagsBackupConfirmDialog(
     preview: TagsBackupPreview,
+    restoring: Boolean,
     accentColor: AccentColor,
     buttonTextColor: PrimaryTextColor = PrimaryTextColor.BLACK,
     popupTheme: PopupTheme = PopupTheme.DARK,
@@ -1575,6 +1585,7 @@ private fun TagsBackupConfirmDialog(
 
     BaseLauncherConfirmDialog(
         title = stringResource(R.string.dialog_backup_import_title),
+        enabled = !restoring,
         confirmButtonText = stringResource(R.string.dialog_backup_import_confirm),
         accentColor = accentColor,
         buttonTextColor = buttonTextColor,
@@ -1797,6 +1808,16 @@ private fun LauncherDialogOverlays(
     )
 }
 
+/** Drop a secondary-profile overlay as soon as its app or shortcut leaves the visible list. */
+@Composable
+private fun isOverlayVisible(viewModel: LauncherViewModel, app: AppInfo, dismiss: () -> Unit): Boolean {
+    if (app.profileType == ProfileType.PERSONAL) return true
+    val visible by viewModel.apps.collectAsState()
+    if (visible.any { it.userHandle == app.userHandle && it.componentKey == app.componentKey }) return true
+    LaunchedEffect(app) { dismiss() }
+    return false
+}
+
 @Composable
 private fun ActiveLauncherDialogOverlays(
     viewModel: LauncherViewModel,
@@ -1826,6 +1847,7 @@ private fun ActiveLauncherDialogOverlays(
 
     actionMenuState?.let { menuState ->
         val app = menuState.app
+        if (!isOverlayVisible(viewModel, app, onDismissActionMenu)) return@let
         val componentKey = app.componentKey
         AppActionMenu(
             app = app,
@@ -1851,6 +1873,7 @@ private fun ActiveLauncherDialogOverlays(
     }
 
     showRenameDialogFor?.let { app ->
+        if (!isOverlayVisible(viewModel, app, onDismissRename)) return@let
         RenameDialog(
             initialValue = app.label,
             accentColor = accentColor,
@@ -1865,6 +1888,7 @@ private fun ActiveLauncherDialogOverlays(
     }
 
     showTagDialogFor?.let { app ->
+        if (!isOverlayVisible(viewModel, app, onDismissTagDialog)) return@let
         val allTags by viewModel.tags.collectAsState()
         val appTagsMap by viewModel.appTags.collectAsState()
         val key = app.componentKey
@@ -1909,19 +1933,21 @@ private fun ActiveLauncherDialogOverlays(
             accentColor = accentColor,
             buttonTextColor = buttonTextColor,
             popupTheme = popupTheme,
-            onConfirm = { viewModel.applyAutoTags() },
-            onDismiss = { viewModel.dismissAutoTagsPreview() }
+            onConfirm = { viewModel.applyAutoTags(preview) },
+            onDismiss = { if (viewModel.autoTagsPreview.value === preview) viewModel.dismissImportPreviews() }
         )
     }
 
     tagsBackupPreview?.let { preview ->
+        val restoring by viewModel.restoringBackup.collectAsState()
         TagsBackupConfirmDialog(
+            restoring = restoring,
             preview = preview,
             accentColor = accentColor,
             buttonTextColor = buttonTextColor,
             popupTheme = popupTheme,
-            onConfirm = { viewModel.applyTagsBackup() },
-            onDismiss = { viewModel.dismissTagsBackupPreview() }
+            onConfirm = { viewModel.applyTagsBackup(preview) },
+            onDismiss = { if (viewModel.tagsBackupPreview.value === preview) viewModel.dismissImportPreviews() }
         )
     }
 }

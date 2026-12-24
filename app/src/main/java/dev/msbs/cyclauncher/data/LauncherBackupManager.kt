@@ -35,27 +35,10 @@ class LauncherBackupManager(
 ) {
 
     companion object {
-        val INTERNAL_PREF_KEYS = setOf(
-            "tags", "app_tags", "custom_labels", "favorites", "tag_app_orders",
-            "custom_char_mappings", "pinned_shortcuts", "history", "search_history", "app_icon_colors",
-            "cached_colors_algo_version", "cached_colors_icon_pack_version",
-            "app_last_update_times", "recently_updated_apps", "prefs_migrated_to_de",
-            "profile_key_migration_v1_done",
-            "is_default_launcher",
-            "highlight_widgets", "highlight_widgets_v2",
-            "search_widget_left_id", "search_widget_right_id",
-            "side_search_widget_top_id", "side_search_widget_bottom_id", "side_search_widget_id",
-            "side_alphabet_widget_top_id", "side_alphabet_widget_bottom_id", "side_alphabet_widget_id"
-        )
         const val MAX_LABEL_LENGTH = 256
         const val MAX_TAG_NAME_LENGTH = 128
         const val MAX_SYMBOL_LENGTH = 32
         const val DEFAULT_MAX_IMPORT_BYTES = 4 * 1024 * 1024L
-        private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+$")
-
-        fun isValidPackageName(value: String): Boolean {
-            return value.length in 3..256 && PACKAGE_NAME_REGEX.matches(value)
-        }
     }
 
     /**
@@ -466,12 +449,8 @@ class LauncherBackupManager(
             root.put("custom_char_mappings", customCharMappingsObj)
         }
 
-        val settingsObj = JSONObject()
-        prefs.all.forEach { (key, value) ->
-            if (key !in INTERNAL_PREF_KEYS && value != null) {
-                settingsObj.put(key, value.toString())
-            }
-        }
+        val appLang = LocaleUtils.getCurrentLanguageCode(context)
+        val settingsObj = JSONObject(BackupSettings.encode(prefs.all + ("pref_app_language" to appLang)))
 
         if (!settingsObj.has("highlight_section_order")) {
             settingsObj.put(
@@ -480,7 +459,7 @@ class LauncherBackupManager(
             )
         }
         if (!settingsObj.has("side_alphabet_slot_mode")) {
-            val mode = if (prefs.contains("show_search_history") && !prefs.getBoolean("show_search_history", true)) "DISABLED" else "HISTORY"
+            val mode = if (settingsObj.optString("show_search_history") == "false") "DISABLED" else "HISTORY"
             settingsObj.put("side_alphabet_slot_mode", mode)
         }
         if (!settingsObj.has("search_method")) settingsObj.put("search_method", "SIDE_ALPHABET")
@@ -516,18 +495,10 @@ class LauncherBackupManager(
         if (!settingsObj.has("side_search_widget_offset_x")) settingsObj.put("side_search_widget_offset_x", "0.5")
         if (!settingsObj.has("side_search_widget_offset_y")) settingsObj.put("side_search_widget_offset_y", "0.5")
         if (!settingsObj.has("last_alphabet_search_method")) settingsObj.put("last_alphabet_search_method", "SIDE_ALPHABET")
-        if (!settingsObj.has("is_history_paused")) settingsObj.put("is_history_paused", prefs.getBoolean("is_history_paused", false).toString())
+        if (!settingsObj.has("is_history_paused")) settingsObj.put("is_history_paused", "false")
+        if (!settingsObj.has("icon_pack_package")) settingsObj.put("icon_pack_package", "")
 
-        if (!settingsObj.has("icon_pack_package")) {
-            settingsObj.put("icon_pack_package", prefs.getString("icon_pack_package", "") ?: "")
-        }
-
-        val appLang = LocaleUtils.getCurrentLanguageCode(context)
-        settingsObj.put("pref_app_language", appLang)
-
-        if (settingsObj.length() > 0) {
-            root.put("settings", settingsObj)
-        }
+        root.put("settings", settingsObj)
 
         val installedAppsOnly = apps.filter { !it.isPinnedShortcut }
         if (installedAppsOnly.isNotEmpty()) {
@@ -571,7 +542,7 @@ class LauncherBackupManager(
         val parsedCustomLabels = mutableMapOf<String, String>()
         val parsedFavorites = mutableListOf<String>()
         val parsedTagAppOrders = mutableMapOf<String, List<String>>()
-        val parsedSettings = mutableMapOf<String, String>()
+        var parsedSettings: Map<String, Any> = emptyMap()
         val parsedCharMappings = mutableMapOf<String, Char>()
         val parsedPinnedShortcuts = mutableListOf<PinnedShortcutRecord>()
 
@@ -658,6 +629,10 @@ class LauncherBackupManager(
             val appsArray = root.optJSONArray("apps")
             val tagOrdersObj = root.optJSONObject("tag_app_orders")
             val settingsObj = root.optJSONObject("settings")
+            if (root.has("settings")) {
+                requireNotNull(settingsObj) { "Invalid backup settings" }
+                parsedSettings = BackupSettings.decode(settingsObj.keys().asSequence().associateWith { settingsObj.get(it) })
+            }
             val pinnedShortcutsArray = root.optJSONArray("pinned_shortcuts")
             val charMappingsObj = root.optJSONObject("custom_char_mappings")
                 ?: root.optJSONObject("mappings")
@@ -787,19 +762,6 @@ class LauncherBackupManager(
                             parsedTagAppOrders[tagName] = orderList
                         }
                     }
-                }
-            }
-
-            if (settingsObj != null) {
-                val keys = settingsObj.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next().trim()
-                    if (k.isEmpty() || k in INTERNAL_PREF_KEYS) continue
-                    val v = settingsObj.safeOptString(k).trim()
-                    val allowEmpty = k == "pref_app_language" || k == "icon_pack_package"
-                    if (v.isEmpty() && !allowEmpty) continue
-                    if (k == "icon_pack_package" && v.isNotEmpty() && !isValidPackageName(v)) continue
-                    parsedSettings[k] = v
                 }
             }
 
@@ -1184,7 +1146,7 @@ data class TagsBackupPreview(
     val customLabels: Map<String, String> = emptyMap(),
     val favorites: List<String> = emptyList(),
     val tagAppOrders: Map<String, List<String>> = emptyMap(),
-    val settings: Map<String, String> = emptyMap(),
+    val settings: Map<String, Any> = emptyMap(),
     val customCharMappings: Map<String, Char> = emptyMap(),
     val existingTagIdMap: Map<String, String> = emptyMap(),
     val pinnedShortcuts: List<PinnedShortcutRecord> = emptyList()
