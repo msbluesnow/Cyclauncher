@@ -143,6 +143,7 @@
     <string name="settings_monochrome_history">История</string>
     <string name="settings_monochrome_tags">Теги</string>
     <string name="settings_main_screen">Главный Экран</string>
+    <string name="settings_invert_highlights_swipe">Инверсия свайпа Highlights</string>
     <string name="settings_main_screen_options">Параметры Главного Экрана</string>
     <string name="settings_main_screen_all_visible">Все Области Видны</string>
     <string name="settings_hide_history_desc">История Скрыта</string>
@@ -382,7 +383,8 @@
     <string name="tutorial_step3_hint">Попробуйте: смахните вниз, переведите палец и отпустите!</string>
     <string name="tutorial_step4_title">Свайп вбок — Highlights</string>
     <string name="tutorial_step4_desc">Смахните горизонтально от центра экрана, чтобы открыть экран Highlights со статистикой лаунчера и настраиваемыми виджетами.</string>
-    <string name="tutorial_step4_hint">Смахните горизонтально из центра экрана!</string>
+    <string name="tutorial_step4_left">Смахните от центра влево</string>
+    <string name="tutorial_step4_right">Смахните от центра вправо</string>
     <string name="tutorial_step5_title">Долгое нажатие — Меню и Настройки</string>
     <string name="tutorial_step5_desc">Удерживайте палец на пустом месте экрана для перехода в настройки, или удерживайте значок приложения для контекстного меню.</string>
     <string name="tutorial_step5_hint">Зажмите и удерживайте экран!</string>

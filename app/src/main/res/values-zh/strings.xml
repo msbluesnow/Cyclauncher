@@ -145,6 +145,7 @@
     <string name="settings_monochrome_history">历史记录</string>
     <string name="settings_monochrome_tags">标签</string>
     <string name="settings_main_screen">主屏幕</string>
+    <string name="settings_invert_highlights_swipe">反转「精选」滑动方向</string>
     <string name="settings_main_screen_options">主屏幕选项</string>
     <string name="settings_main_screen_all_visible">所有区域可见</string>
     <string name="settings_hide_history_desc">隐藏历史记录</string>
@@ -383,8 +384,9 @@
     <string name="tutorial_step3_desc">在「收藏夹」区域向下滑动以唤出快捷操作卡片。在手指所在位置松开即可打开通知栏，或滑动到相邻卡片打开快捷设置。</string>
     <string name="tutorial_step3_hint">试一试：向下滑动、在卡片间滑动并松开！</string>
     <string name="tutorial_step4_title">侧滑 — 精选中心</string>
-    <string name="tutorial_step4_desc">从屏幕中央区域水平滑动（根据左右手偏好向左或向右）即可打开「精选」界面。查看桌面概览指标与自定义 Android 小部件。</string>
-    <string name="tutorial_step4_hint">从中央区域水平滑动！</string>
+    <string name="tutorial_step4_desc">从屏幕中央区域水平滑动即可打开「精选」界面。查看桌面概览指标与自定义 Android 小部件。</string>
+    <string name="tutorial_step4_left">从屏幕中央向左滑动</string>
+    <string name="tutorial_step4_right">从屏幕中央向右滑动</string>
     <string name="tutorial_step5_title">长按 — 菜单与设置</string>
     <string name="tutorial_step5_desc">按住屏幕任意空白区域即可进入桌面设置，长按应用图标可进行快捷操作。</string>
     <string name="tutorial_step5_hint">在屏幕上按住不放！</string>

@@ -1,5 +1,6 @@
 package dev.msbs.cyclauncher.ui.screens
 
+import dev.msbs.cyclauncher.model.HighlightSwipe
 import dev.msbs.cyclauncher.LauncherViewModel
 import dev.msbs.cyclauncher.HandSide
 import dev.msbs.cyclauncher.seasonal.FavoritesSeasonalActionMenu
@@ -113,6 +114,8 @@ fun MainMenuScreen(
     val favoriteItems by viewModel.favoriteItems.collectAsState()
     val history by viewModel.historyApps.collectAsState()
     val handSide by viewModel.handSide.collectAsState()
+    val invertHighlightsSwipe by viewModel.invertHighlightsSwipe.collectAsState()
+    val highlightSwipe = HighlightSwipe.forHand(handSide, invertHighlightsSwipe)
     val showShadows by viewModel.showShadows.collectAsState()
     val accentColor by viewModel.accentColor.collectAsState()
     val primaryTextColor by viewModel.primaryTextColor.collectAsState()
@@ -306,7 +309,7 @@ fun MainMenuScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(isActive, isAnyEditMode, isActionMenuOpen, handSide) {
+            .pointerInput(isActive, isAnyEditMode, isActionMenuOpen, handSide, highlightSwipe) {
                 if (!isActive || isAnyEditMode || isActionMenuOpen) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(pass = PointerEventPass.Initial, requireUnconsumed = false)
@@ -389,11 +392,7 @@ fun MainMenuScreen(
 
                             if (isHorizontalDrag && isCenterStart && !isHighlightTriggered) {
                                 val thresholdPx = currentSwipeHighlightThresholdPx
-                                val isDirectionMatch = when (handSide) {
-                                    HandSide.RIGHT -> totalDragX > thresholdPx
-                                    HandSide.LEFT -> totalDragX < -thresholdPx
-                                }
-                                if (isDirectionMatch) {
+                                if (highlightSwipe.matches(totalDragX, thresholdPx)) {
                                     isHighlightTriggered = true
                                     change.consume()
                                     currentOnOpenHighlightScreen()

@@ -145,6 +145,7 @@
     <string name="settings_monochrome_history">Historial</string>
     <string name="settings_monochrome_tags">Etiquetas</string>
     <string name="settings_main_screen">Pantalla Principal</string>
+    <string name="settings_invert_highlights_swipe">Invertir gesto de Destacados</string>
     <string name="settings_main_screen_options">Opciones de Pantalla Principal</string>
     <string name="settings_main_screen_all_visible">Todas las Áreas Visibles</string>
     <string name="settings_hide_history_desc">Historial Oculto</string>
@@ -384,7 +385,8 @@
     <string name="tutorial_step3_hint">¡Pruébalo abajo: desliza hacia abajo, cambia entre tarjetas y suelta!</string>
     <string name="tutorial_step4_title">Deslizar a los lados — Destacados</string>
     <string name="tutorial_step4_desc">Desliza horizontalmente desde el área central para abrir el espacio de Destacados. Accede a métricas del launcher y widgets configurables.</string>
-    <string name="tutorial_step4_hint">¡Desliza horizontalmente desde la zona central!</string>
+    <string name="tutorial_step4_left">Desliza desde el centro hacia la izquierda</string>
+    <string name="tutorial_step4_right">Desliza desde el centro hacia la derecha</string>
     <string name="tutorial_step5_title">Mantener pulsado — Menú y Ajustes</string>
     <string name="tutorial_step5_desc">Mantén pulsada cualquier zona vacía para abrir los Ajustes del Launcher, o mantén pulsada una app para acciones rápidas.</string>
     <string name="tutorial_step5_hint">¡Mantén pulsado en la pantalla!</string>

@@ -145,6 +145,7 @@
     <string name="settings_monochrome_history">Verlauf</string>
     <string name="settings_monochrome_tags">Tags</string>
     <string name="settings_main_screen">Hauptbildschirm</string>
+    <string name="settings_invert_highlights_swipe">Wischrichtung für Highlights umkehren</string>
     <string name="settings_main_screen_options">Hauptbildschirm-Optionen</string>
     <string name="settings_main_screen_all_visible">Alle Bereiche Sichtbar</string>
     <string name="settings_hide_history_desc">Verlauf Ausgeblendet</string>
@@ -384,7 +385,8 @@
     <string name="tutorial_step3_hint">Probiere es unten: nach unten wischen, zwischen Karten wechseln und loslassen!</string>
     <string name="tutorial_step4_title">Seitlich wischen — Highlights</string>
     <string name="tutorial_step4_desc">Wische aus der Mitte horizontal, um den Highlights-Bereich zu öffnen. Greife auf Übersichtskennzahlen und Android-Widgets zu.</string>
-    <string name="tutorial_step4_hint">Wische horizontal aus der Mitte!</string>
+    <string name="tutorial_step4_left">Von der Mitte nach links wischen</string>
+    <string name="tutorial_step4_right">Von der Mitte nach rechts wischen</string>
     <string name="tutorial_step5_title">Gedrückt halten — Menü &amp; Einstellungen</string>
     <string name="tutorial_step5_desc">Halte eine freie Stelle gedrückt, um die Launcher-Einstellungen zu öffnen, oder halte eine App für Schnellaktionen gedrückt.</string>
     <string name="tutorial_step5_hint">Halte den Bildschirm gedrückt!</string>

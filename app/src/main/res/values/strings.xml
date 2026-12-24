@@ -145,6 +145,7 @@
     <string name="settings_monochrome_history">History</string>
     <string name="settings_monochrome_tags">Tags</string>
     <string name="settings_main_screen">Main Screen</string>
+    <string name="settings_invert_highlights_swipe">Reverse Highlights swipe</string>
     <string name="settings_main_screen_options">Main Screen Options</string>
     <string name="settings_main_screen_all_visible">All Areas Visible</string>
     <string name="settings_hide_history_desc">History Hidden</string>
@@ -383,8 +384,9 @@
     <string name="tutorial_step3_desc">Swipe downwards over the Favorites area to activate quick action cards. Release directly under your finger to open Notifications, or slide to the adjacent card to open Quick Settings.</string>
     <string name="tutorial_step3_hint">Try it below: swipe down, slide between cards, and release!</string>
     <string name="tutorial_step4_title">Swipe Sideways — Highlights</string>
-    <string name="tutorial_step4_desc">Swipe horizontally from the center area (left-to-right or right-to-left based on your hand preference) to open the Highlights workspace. Access launcher overview metrics and customizable Android widgets.</string>
-    <string name="tutorial_step4_hint">Swipe horizontally from the center area!</string>
+    <string name="tutorial_step4_desc">Swipe horizontally from the center area to open the Highlights workspace. Access launcher overview metrics and customizable Android widgets.</string>
+    <string name="tutorial_step4_left">Swipe left from the center</string>
+    <string name="tutorial_step4_right">Swipe right from the center</string>
     <string name="tutorial_step5_title">Long Press — Menu &amp; Settings</string>
     <string name="tutorial_step5_desc">Press and hold any empty area of the screen to open Launcher Settings, or long-press an app item for quick actions.</string>
     <string name="tutorial_step5_hint">Press and hold on the screen!</string>

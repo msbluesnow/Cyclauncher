@@ -146,6 +146,7 @@
     <string name="settings_monochrome_history">इतिहास</string>
     <string name="settings_monochrome_tags">टैग</string>
     <string name="settings_main_screen">मुख्य स्क्रीन</string>
+    <string name="settings_invert_highlights_swipe">हाइलाइट्स की स्वाइप दिशा उलटें</string>
     <string name="settings_main_screen_options">मुख्य स्क्रीन विकल्प</string>
     <string name="settings_main_screen_all_visible">सभी क्षेत्र दिखाई दे रहे हैं</string>
     <string name="settings_hide_history_desc">इतिहास छिपा हुआ</string>
@@ -385,7 +386,8 @@
     <string name="tutorial_step3_hint">नीचे प्रयास करें: नीचे स्वाइप करें, कार्ड के बीच स्लाइड करें, और छोड़ें!</string>
     <string name="tutorial_step4_title">साइड में स्वाइप करें — हाइलाइट्स</string>
     <string name="tutorial_step4_desc">हाइलाइट्स कार्यस्थान खोलने के लिए केंद्र क्षेत्र से क्षैतिज रूप से स्वाइप करें। लॉन्चर अवलोकन मीट्रिक और कस्टमाइज़ेबल एंड्रॉइड विजेट तक पहुंचें।</string>
-    <string name="tutorial_step4_hint">केंद्र क्षेत्र से क्षैतिज रूप से स्वाइप करें!</string>
+    <string name="tutorial_step4_left">बीच से बाईं ओर स्वाइप करें</string>
+    <string name="tutorial_step4_right">बीच से दाईं ओर स्वाइप करें</string>
     <string name="tutorial_step5_title">लंबे समय तक दबाएं — मेनू और सेटिंग्स</string>
     <string name="tutorial_step5_desc">लॉन्चर सेटिंग्स खोलने के लिए स्क्रीन के किसी भी खाली हिस्से को दबाकर रखें, या त्वरित कार्रवाइयों के लिए ऐप पर लंबे समय तक दबाएं।</string>
     <string name="tutorial_step5_hint">स्क्रीन पर दबाकर रखें!</string>

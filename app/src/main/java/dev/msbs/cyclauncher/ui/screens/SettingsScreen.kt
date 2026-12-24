@@ -1,5 +1,6 @@
 package dev.msbs.cyclauncher.ui.screens
 
+import dev.msbs.cyclauncher.model.HighlightSwipe
 import dev.msbs.cyclauncher.ui.theme.capsuleColor
 import dev.msbs.cyclauncher.ui.theme.capsuleBorderColor
 import dev.msbs.cyclauncher.LauncherViewModel
@@ -25,6 +26,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import dev.msbs.cyclauncher.utils.LocaleUtils
 import dev.msbs.cyclauncher.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 
 import android.content.Context
 import android.content.Intent
@@ -108,6 +114,7 @@ fun SettingsScreen(
     onOpenWinterGame: () -> Unit = {}
 ) {
     val handSide by viewModel.handSide.collectAsState()
+    val invertHighlightsSwipe by viewModel.invertHighlightsSwipe.collectAsState()
     val searchMethod by viewModel.searchMethod.collectAsState()
     val accentColor by viewModel.accentColor.collectAsState()
     val primaryTextColor by viewModel.primaryTextColor.collectAsState()
@@ -263,6 +270,9 @@ fun SettingsScreen(
                         SettingsDivider(primaryTextColor, top = 8.dp, bottom = 5.dp)
 
                         StatusBarAndAnimationsSection(
+                            highlightSwipe = HighlightSwipe.forHand(handSide, invertHighlightsSwipe),
+                            invertHighlightsSwipe = invertHighlightsSwipe,
+                            onInvertHighlightsSwipeChange = viewModel::setInvertHighlightsSwipe,
                             hideStatusBar = hideStatusBar,
                             animationsEnabled = animationsEnabled,
                             marqueeEnabled = marqueeEnabled,
@@ -961,6 +971,9 @@ private fun CrossedOutIcon(
  */
 @Composable
 private fun StatusBarAndAnimationsSection(
+    highlightSwipe: HighlightSwipe,
+    invertHighlightsSwipe: Boolean,
+    onInvertHighlightsSwipeChange: (Boolean) -> Unit,
     hideStatusBar: Boolean,
     animationsEnabled: Boolean,
     marqueeEnabled: Boolean,
@@ -1173,6 +1186,43 @@ private fun StatusBarAndAnimationsSection(
                             onClick = {
                                 onShowTagsAreaChange(!showTagsArea)
                             }
+                        )
+
+                        val swipeRight = highlightSwipe == HighlightSwipe.RIGHT
+                        DropdownMenuItem(
+                            modifier = Modifier.semantics {
+                                role = Role.Checkbox
+                                toggleableState = ToggleableState(invertHighlightsSwipe)
+                            },
+                            text = {
+                                TouchMarqueeText(
+                                    text = stringResource(R.string.settings_invert_highlights_swipe),
+                                    color = if (invertHighlightsSwipe) accentColor.color else popupTheme.contentColor,
+                                    fontWeight = if (invertHighlightsSwipe) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (swipeRight) Icons.Outlined.East else Icons.Outlined.West,
+                                    contentDescription = stringResource(
+                                        if (swipeRight) R.string.tutorial_step4_right else R.string.tutorial_step4_left
+                                    ),
+                                    tint = if (invertHighlightsSwipe) accentColor.color else popupTheme.contentColor.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            },
+                            trailingIcon = if (invertHighlightsSwipe) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = accentColor.color,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = { onInvertHighlightsSwipeChange(!invertHighlightsSwipe) }
                         )
                     }
                 }

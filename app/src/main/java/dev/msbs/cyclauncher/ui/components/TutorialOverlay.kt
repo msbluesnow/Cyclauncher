@@ -1,5 +1,6 @@
 package dev.msbs.cyclauncher.ui.components
 
+import dev.msbs.cyclauncher.model.HighlightSwipe
 import dev.msbs.cyclauncher.HandSide
 import dev.msbs.cyclauncher.LauncherViewModel
 import dev.msbs.cyclauncher.ui.theme.PopupTheme
@@ -101,6 +102,8 @@ fun TutorialOverlay(
     val showTutorial by viewModel.showTutorial.collectAsState()
     val stepIndex by viewModel.tutorialStep.collectAsState()
     val handSide by viewModel.handSide.collectAsState()
+    val invertHighlightsSwipe by viewModel.invertHighlightsSwipe.collectAsState()
+    val highlightSwipe = HighlightSwipe.forHand(handSide, invertHighlightsSwipe)
     val accentColorEnum by viewModel.accentColor.collectAsState()
     val primaryTextColor by viewModel.primaryTextColor.collectAsState()
     val buttonTextColor by viewModel.buttonTextColor.collectAsState()
@@ -147,7 +150,7 @@ fun TutorialOverlay(
     val currentOnNavigateToSearch by rememberUpdatedState(onNavigateToSearch)
     val currentOnNavigateToMain by rememberUpdatedState(onNavigateToMain)
 
-    val steps = remember(handSide, resources, configuration) {
+    val steps = remember(highlightSwipe, resources, configuration) {
         listOf(
             TutorialStepInfo(
                 title = resources.getString(R.string.tutorial_step1_title),
@@ -171,7 +174,9 @@ fun TutorialOverlay(
                 title = resources.getString(R.string.tutorial_step4_title),
                 description = resources.getString(R.string.tutorial_step4_desc),
                 gestureType = GestureType.SWIPE_HIGHLIGHTS,
-                hintText = resources.getString(R.string.tutorial_step4_hint)
+                hintText = resources.getString(
+                    if (highlightSwipe == HighlightSwipe.RIGHT) R.string.tutorial_step4_right else R.string.tutorial_step4_left
+                )
             ),
             TutorialStepInfo(
                 title = resources.getString(R.string.tutorial_step5_title),
@@ -271,7 +276,7 @@ fun TutorialOverlay(
             modifier = modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.82f))
-                .pointerInput(stepIndex, handSide) {
+                .pointerInput(stepIndex, handSide, highlightSwipe) {
                     var totalDragX = 0f
                     var totalDragY = 0f
                     var startOffset = Offset.Zero
@@ -344,11 +349,9 @@ fun TutorialOverlay(
                                     if (isBackDirection || kotlin.math.abs(totalDragX) > threshold) currentTriggerSuccessAndNext()
                                 }
                                 GestureType.SWIPE_HIGHLIGHTS -> {
-                                    val isMatch = when (activeHand) {
-                                        HandSide.RIGHT -> totalDragX > threshold
-                                        HandSide.LEFT -> totalDragX < -threshold
-                                    }
-                                    if (isMatch || kotlin.math.abs(totalDragX) > threshold) currentTriggerSuccessAndNext()
+                                    if (highlightSwipe.matches(totalDragX, threshold) &&
+                                        kotlin.math.abs(totalDragX) > kotlin.math.abs(totalDragY) * 1.2f
+                                    ) currentTriggerSuccessAndNext()
                                 }
                                 GestureType.HISTORY_POSITION_TOGGLE -> {
                                     if (kotlin.math.abs(totalDragY) > threshold) currentTriggerSuccessAndNext()
@@ -456,6 +459,7 @@ fun TutorialOverlay(
                 ) {
                     GestureAnimationCanvas(
                         gestureType = currentStep.gestureType,
+                        highlightSwipe = highlightSwipe,
                         handSide = handSide,
                         accentColor = accentColor,
                         popupTheme = popupTheme,
@@ -701,6 +705,7 @@ fun TutorialOverlay(
  */
 @Composable
 private fun GestureAnimationCanvas(
+    highlightSwipe: HighlightSwipe,
     gestureType: GestureType,
     handSide: HandSide,
     accentColor: Color,
@@ -865,9 +870,8 @@ private fun GestureAnimationCanvas(
                 }
 
                 GestureType.SWIPE_HIGHLIGHTS -> {
-                    val isRightHand = handSide == HandSide.RIGHT
-                    val startX = if (isRightHand) width * 0.35f else width * 0.65f
-                    val endX = if (isRightHand) width * 0.75f else width * 0.25f
+                    val startX = centerX
+                    val endX = if (highlightSwipe == HighlightSwipe.RIGHT) width * 0.85f else width * 0.15f
                     val currentX = startX + (endX - startX) * progress
 
                     val trackY = centerY - 20.dp.toPx()

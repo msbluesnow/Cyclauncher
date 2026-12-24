@@ -146,6 +146,7 @@
     <string name="settings_monochrome_history">履歴</string>
     <string name="settings_monochrome_tags">タグ</string>
     <string name="settings_main_screen">メイン画面</string>
+    <string name="settings_invert_highlights_swipe">ハイライトのスワイプ方向を反転</string>
     <string name="settings_main_screen_options">メイン画面のオプション</string>
     <string name="settings_main_screen_all_visible">すべてのエリアを表示</string>
     <string name="settings_hide_history_desc">履歴を非表示</string>
@@ -385,7 +386,8 @@
     <string name="tutorial_step3_hint">以下を試してください：下にスワイプし、カード間をスライドして指を離します！</string>
     <string name="tutorial_step4_title">横にスワイプ — ハイライト</string>
     <string name="tutorial_step4_desc">中央エリアから横方向にスワイプするとハイライト画面が開きます。ランチャーの概要メトリクスやカスタムウィジェットにアクセスできます。</string>
-    <string name="tutorial_step4_hint">中央エリアから横方向にスワイプ！</string>
+    <string name="tutorial_step4_left">中央から左にスワイプ</string>
+    <string name="tutorial_step4_right">中央から右にスワイプ</string>
     <string name="tutorial_step5_title">長押し — メニュー＆設定</string>
     <string name="tutorial_step5_desc">画面の空白エリアを長押しするとランチャー設定が開き、アプリを長押しするとクイックアクションが開きます。</string>
     <string name="tutorial_step5_hint">画面を長押し！</string>

@@ -8,6 +8,7 @@ import android.os.Process
 import android.provider.OpenableColumns
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import dev.msbs.cyclauncher.model.HighlightSwipe
 import dev.msbs.cyclauncher.model.AppInfo
 import dev.msbs.cyclauncher.model.HighlightSection
 import dev.msbs.cyclauncher.model.PinnedShortcutJsonCodec
@@ -483,6 +484,7 @@ class LauncherBackupManager(
             settingsObj.put("side_alphabet_slot_mode", mode)
         }
         if (!settingsObj.has("search_method")) settingsObj.put("search_method", "SIDE_ALPHABET")
+        if (!settingsObj.has(HighlightSwipe.INVERTED_KEY)) settingsObj.put(HighlightSwipe.INVERTED_KEY, "false")
         if (!settingsObj.has("hand_side")) settingsObj.put("hand_side", "LEFT")
         if (!settingsObj.has("accent_color")) settingsObj.put("accent_color", "SKY")
         if (!settingsObj.has("primary_text_color")) settingsObj.put("primary_text_color", "WHITE")

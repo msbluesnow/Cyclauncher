@@ -1,5 +1,6 @@
 package dev.msbs.cyclauncher
 
+import dev.msbs.cyclauncher.model.HighlightSwipe
 import dev.msbs.cyclauncher.data.AppActionsManager
 import dev.msbs.cyclauncher.data.AppColorManager
 import dev.msbs.cyclauncher.model.AppColorBucket
@@ -246,6 +247,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val _handSide = MutableStateFlow(HandSide.LEFT)
     val handSide: StateFlow<HandSide> = _handSide
+
+    private val _invertHighlightsSwipe = MutableStateFlow(false)
+    val invertHighlightsSwipe = _invertHighlightsSwipe.asStateFlow()
 
     private val _accentColor = MutableStateFlow(AccentColor.SKY)
     val accentColor: StateFlow<AccentColor> = _accentColor
@@ -2339,6 +2343,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun reloadSettingsInternal(reloadIconPack: Boolean) {
+        _invertHighlightsSwipe.value = prefs.safeGetBoolean(HighlightSwipe.INVERTED_KEY, false)
         val savedHand = prefs.safeGetString("hand_side", HandSide.LEFT.name) ?: HandSide.LEFT.name
         _handSide.value = try { HandSide.valueOf(savedHand) } catch (e: Exception) { HandSide.LEFT }
         _searchListAlignment.value = if (_handSide.value == HandSide.LEFT) TextAlign.Start else TextAlign.End
@@ -2533,6 +2538,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _handSide.value = side
         _searchListAlignment.value = if (side == HandSide.LEFT) TextAlign.Start else TextAlign.End
         editPrefs { putString("hand_side", side.name) }
+    }
+
+    fun setInvertHighlightsSwipe(inverted: Boolean) {
+        _invertHighlightsSwipe.value = inverted
+        editPrefs { putBoolean(HighlightSwipe.INVERTED_KEY, inverted) }
     }
 
     fun setHideStatusBar(hide: Boolean) {
