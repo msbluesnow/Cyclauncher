@@ -109,6 +109,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -151,6 +152,7 @@ fun HighlightScreen(
     onAppLongClick: (AppInfo, Offset) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val handSide by viewModel.handSide.collectAsState()
     val accentColor by viewModel.accentColor.collectAsState()
     val primaryTextColor by viewModel.primaryTextColor.collectAsState()
@@ -309,7 +311,7 @@ fun HighlightScreen(
                             HighlightSection.OVERVIEW,
                             HighlightSectionData(
                                 section = HighlightSection.OVERVIEW,
-                                title = context.getString(R.string.highlight_section_overview),
+                                title = resources.getString(R.string.highlight_section_overview),
                                 icon = Icons.Outlined.AutoAwesome,
                                 count = installedAppsCount
                             )
@@ -318,7 +320,7 @@ fun HighlightScreen(
                             HighlightSection.UNTAGGED,
                             HighlightSectionData(
                                 section = HighlightSection.UNTAGGED,
-                                title = context.getString(R.string.highlight_section_untagged),
+                                title = resources.getString(R.string.highlight_section_untagged),
                                 icon = Icons.AutoMirrored.Outlined.LabelOff,
                                 count = untaggedApps.size
                             )
@@ -327,7 +329,7 @@ fun HighlightScreen(
                             HighlightSection.UPDATES,
                             HighlightSectionData(
                                 section = HighlightSection.UPDATES,
-                                title = context.getString(R.string.highlight_section_updates),
+                                title = resources.getString(R.string.highlight_section_updates),
                                 icon = Icons.Outlined.Update,
                                 count = todayUpdates.size
                             )
@@ -336,7 +338,7 @@ fun HighlightScreen(
                             HighlightSection.INSTALLS,
                             HighlightSectionData(
                                 section = HighlightSection.INSTALLS,
-                                title = context.getString(R.string.highlight_section_installs),
+                                title = resources.getString(R.string.highlight_section_installs),
                                 icon = Icons.Outlined.Download,
                                 count = todayInstalls.size
                             )
@@ -346,7 +348,7 @@ fun HighlightScreen(
                                 HighlightSection.WORK_PROFILE,
                                 HighlightSectionData(
                                     section = HighlightSection.WORK_PROFILE,
-                                    title = context.getString(R.string.highlight_section_work_profile),
+                                    title = resources.getString(R.string.highlight_section_work_profile),
                                     icon = Icons.Outlined.WorkOutline,
                                     count = workProfileApps.size
                                 )
@@ -357,7 +359,7 @@ fun HighlightScreen(
                                 HighlightSection.PRIVATE_SPACE,
                                 HighlightSectionData(
                                     section = HighlightSection.PRIVATE_SPACE,
-                                    title = context.getString(R.string.highlight_section_private_space),
+                                    title = resources.getString(R.string.highlight_section_private_space),
                                     icon = if (isPrivateSpaceLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
                                     count = privateSpaceApps.size
                                 )

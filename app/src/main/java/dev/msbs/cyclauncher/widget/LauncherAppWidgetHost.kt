@@ -103,11 +103,46 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         return super.dispatchTouchEvent(ev)
     }
 
+    private var lastDisplayId: Int? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        syncWidgetDisplay()
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        syncWidgetDisplay()
+    }
+
+    /** API 37 updateAppWidgetSize can skip an equal-size move to a different display. */
+    private fun syncWidgetDisplay() {
+        if (Build.VERSION.SDK_INT < 37 || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val id = WidgetPolicy.displayUpdate(Build.VERSION.SDK_INT, display?.displayId, lastDisplayId) ?: return
+        val key = AppWidgetManager.OPTION_APPWIDGET_DISPLAY_ID
+        try {
+            // A newly attached view may already have the correct options from binding.
+            val stored = lastDisplayId ?: AppWidgetManager.getInstance(context)
+                .getAppWidgetOptions(appWidgetId).getInt(key, -1)
+            if (stored != id) updateAppWidgetOptions(Bundle().apply { putInt(key, id) })
+            lastDisplayId = id
+        } catch (_: RuntimeException) {
+            // The profile or provider may no longer be available. Retry on reattachment.
+            lastDisplayId = id
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        lastDisplayId = null
+        super.onDetachedFromWindow()
+    }
+
     private var lastAppliedWidthDp: Int = -1
     private var lastAppliedHeightDp: Int = -1
 
     override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
         super.setAppWidget(appWidgetId, info)
+        lastDisplayId = null
         lastAppliedWidthDp = -1
         lastAppliedHeightDp = -1
     }

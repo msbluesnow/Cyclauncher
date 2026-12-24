@@ -90,6 +90,7 @@
     <string name="side_overlay_history_desc">管理历史记录（清除、暂停）</string>
 
     <!-- Swipe Down Quick Actions Overlay -->
+    <string name="panel_unavailable">面板不可用。请从屏幕顶部边缘向下滑动。</string>
     <string name="quick_action_notifications_title">通知</string>
     <string name="quick_action_notifications_subtitle">通知栏</string>
     <string name="quick_action_quick_settings_title">快捷设置</string>

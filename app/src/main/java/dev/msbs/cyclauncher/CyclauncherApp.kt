@@ -17,6 +17,7 @@ import dev.msbs.cyclauncher.coil.ShortcutIconKeyer
 import dev.msbs.cyclauncher.icons.IconShapeHelper
 import dev.msbs.cyclauncher.shortcuts.ShortcutHelper
 import dev.msbs.cyclauncher.utils.LocaleUtils
+import dev.msbs.cyclauncher.ui.components.clearWidgetPreviewBitmapCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -83,6 +84,7 @@ class CyclauncherApp : Application(), SingletonImageLoader.Factory {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) clearWidgetPreviewBitmapCache()
         try {
             val cache = memoryCache ?: return
             when {
@@ -94,6 +96,7 @@ class CyclauncherApp : Application(), SingletonImageLoader.Factory {
 
     override fun onLowMemory() {
         super.onLowMemory()
+        clearWidgetPreviewBitmapCache()
         try {
             memoryCache?.clear()
         } catch (_: Exception) {}

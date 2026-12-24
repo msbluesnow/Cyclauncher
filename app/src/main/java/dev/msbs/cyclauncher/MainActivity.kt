@@ -573,8 +573,8 @@ class MainActivity : ComponentActivity() {
                                                         onSwipeUp = {
                                                             scope.launch { verticalPagerState.scrollToPageCompat(1, animationsEnabled, fastAnimSpec) }
                                                         },
-                                                        onSwipeDown = ::openNotifications,
-                                                        onOpenQuickSettings = ::openQuickSettings,
+                                                        onSwipeDown = { requestPanel(quickSettings = false) },
+                                                        onOpenQuickSettings = { requestPanel(quickSettings = true) },
                                                         onSettingsClick = {
                                                             scope.launch { horizontalPagerState.scrollToPageCompat(1, animationsEnabled, fastAnimSpec) }
                                                         },
@@ -1328,78 +1328,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private var cachedStatusBarService: Any? = null
-    private var cachedExpandNotificationsMethod: java.lang.reflect.Method? = null
-    private var cachedExpandSettingsMethod: java.lang.reflect.Method? = null
-    private var isStatusBarReflectionInitialized = false
-
-    @SuppressLint("WrongConstant")
-    private fun ensureStatusBarReflection() {
-        if (isStatusBarReflectionInitialized) return
-        try {
-            val service = getSystemService("statusbar")
-            val managerClass = Class.forName("android.app.StatusBarManager")
-            cachedStatusBarService = service
-            cachedExpandNotificationsMethod = managerClass.methods.firstOrNull { it.name == "expandNotificationsPanel" }
-                ?: managerClass.getMethod("expandNotificationsPanel")
-            cachedExpandSettingsMethod = managerClass.methods.firstOrNull { it.name == "expandSettingsPanel" }
-                ?: managerClass.getMethod("expandSettingsPanel")
-        } catch (e: Exception) {
-            android.util.Log.e("Cyclauncher", "Failed to cache StatusBarManager reflection", e)
-        } finally {
-            isStatusBarReflectionInitialized = true
-        }
+    private val statusBar by lazy {
+        @SuppressLint("WrongConstant")
+        val service = runCatching { getSystemService("statusbar") }.getOrNull()
+        service
     }
-
-    @SuppressLint("WrongConstant")
-    private fun openNotifications() {
-        android.util.Log.d("Cyclauncher", "openNotifications invoked")
-        try {
-            ensureStatusBarReflection()
-            val service = cachedStatusBarService ?: getSystemService("statusbar")
-            val method = cachedExpandNotificationsMethod
-                ?: Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel")
-            method.invoke(service)
-            return
-        } catch (e: Exception) {
-            android.util.Log.e("Cyclauncher", "openNotifications failed via reflection", e)
-        }
-
-        try {
-            @Suppress("DEPRECATION")
-            sendBroadcast(Intent("android.intent.action.EXPAND_STATUS_BAR"))
-        } catch (fallbackEx: Exception) {
-            android.util.Log.e("Cyclauncher", "openNotifications fallback failed", fallbackEx)
-        }
+    private val notificationsMethod by lazy {
+        runCatching { statusBar?.javaClass?.getMethod("expandNotificationsPanel") }.getOrNull()
     }
+    private val quickSettingsMethod by lazy {
+        runCatching { statusBar?.javaClass?.getMethod("expandSettingsPanel") }.getOrNull()
+    }
+    private var nextPanelHintAt = 0L
 
-    @SuppressLint("WrongConstant")
-    private fun openQuickSettings() {
-        android.util.Log.d("Cyclauncher", "openQuickSettings invoked")
-        try {
-            ensureStatusBarReflection()
-            val service = cachedStatusBarService ?: getSystemService("statusbar")
-            val method = cachedExpandSettingsMethod
-                ?: Class.forName("android.app.StatusBarManager").getMethod("expandSettingsPanel")
-            if (method.parameterTypes.isEmpty()) {
-                method.invoke(service)
-            } else {
-                method.invoke(service, null as String?)
-            }
-            return
-        } catch (e: Exception) {
-            android.util.Log.e("Cyclauncher", "openQuickSettings failed via reflection", e)
-        }
+    /**
+     * Best effort only. These existing non-SDK methods have no visibility callback and can
+     * silently do nothing. Neither a broadcast nor Internet settings is an equivalent fallback.
+     */
+    private fun requestPanel(quickSettings: Boolean) {
+        val method = if (quickSettings) quickSettingsMethod else notificationsMethod
+        if (method != null && runCatching { method.invoke(statusBar) }.isSuccess) return
 
-        try {
-            val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
-            } else {
-                Intent(Settings.ACTION_SETTINGS)
-            }
-            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (fallbackEx: Exception) {
-            android.util.Log.e("Cyclauncher", "openQuickSettings fallback failed", fallbackEx)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now >= nextPanelHintAt) {
+            nextPanelHintAt = now + 10_000L
+            Toast.makeText(this, R.string.panel_unavailable, Toast.LENGTH_SHORT).show()
         }
     }
 

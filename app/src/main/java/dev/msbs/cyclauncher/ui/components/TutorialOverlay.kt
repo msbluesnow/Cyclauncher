@@ -56,7 +56,7 @@ import dev.msbs.cyclauncher.R
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -133,7 +133,7 @@ fun TutorialOverlay(
         }
     }
 
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val screenWidthPx = with(density) { configuration.screenWidthDp.dp.toPx() }
@@ -147,55 +147,55 @@ fun TutorialOverlay(
     val currentOnNavigateToSearch by rememberUpdatedState(onNavigateToSearch)
     val currentOnNavigateToMain by rememberUpdatedState(onNavigateToMain)
 
-    val steps = remember(handSide, context, configuration) {
+    val steps = remember(handSide, resources, configuration) {
         listOf(
             TutorialStepInfo(
-                title = context.getString(R.string.tutorial_step1_title),
-                description = context.getString(R.string.tutorial_step1_desc),
+                title = resources.getString(R.string.tutorial_step1_title),
+                description = resources.getString(R.string.tutorial_step1_desc),
                 gestureType = GestureType.SWIPE_UP,
-                hintText = context.getString(R.string.tutorial_step1_hint)
+                hintText = resources.getString(R.string.tutorial_step1_hint)
             ),
             TutorialStepInfo(
-                title = context.getString(R.string.tutorial_step2_title),
-                description = context.getString(R.string.tutorial_step2_desc),
+                title = resources.getString(R.string.tutorial_step2_title),
+                description = resources.getString(R.string.tutorial_step2_desc),
                 gestureType = GestureType.SIDE_BACK,
-                hintText = context.getString(R.string.tutorial_step2_hint)
+                hintText = resources.getString(R.string.tutorial_step2_hint)
             ),
             TutorialStepInfo(
-                title = context.getString(R.string.tutorial_step3_title),
-                description = context.getString(R.string.tutorial_step3_desc),
+                title = resources.getString(R.string.tutorial_step3_title),
+                description = resources.getString(R.string.tutorial_step3_desc),
                 gestureType = GestureType.SWIPE_DOWN,
-                hintText = context.getString(R.string.tutorial_step3_hint)
+                hintText = resources.getString(R.string.tutorial_step3_hint)
             ),
             TutorialStepInfo(
-                title = context.getString(R.string.tutorial_step4_title),
-                description = context.getString(R.string.tutorial_step4_desc),
+                title = resources.getString(R.string.tutorial_step4_title),
+                description = resources.getString(R.string.tutorial_step4_desc),
                 gestureType = GestureType.SWIPE_HIGHLIGHTS,
-                hintText = context.getString(R.string.tutorial_step4_hint)
+                hintText = resources.getString(R.string.tutorial_step4_hint)
             ),
             TutorialStepInfo(
-                title = context.getString(R.string.tutorial_step5_title),
-                description = context.getString(R.string.tutorial_step5_desc),
+                title = resources.getString(R.string.tutorial_step5_title),
+                description = resources.getString(R.string.tutorial_step5_desc),
                 gestureType = GestureType.LONG_PRESS,
-                hintText = context.getString(R.string.tutorial_step5_hint)
+                hintText = resources.getString(R.string.tutorial_step5_hint)
             ),
             TutorialStepInfo(
-                title = context.getString(R.string.tutorial_step6_title),
-                description = context.getString(R.string.tutorial_step6_desc),
+                title = resources.getString(R.string.tutorial_step6_title),
+                description = resources.getString(R.string.tutorial_step6_desc),
                 gestureType = GestureType.FAVORITES_HISTORY,
-                hintText = context.getString(R.string.tutorial_step6_hint)
+                hintText = resources.getString(R.string.tutorial_step6_hint)
             ),
             TutorialStepInfo(
-                title = context.getString(R.string.tutorial_step7_title),
-                description = context.getString(R.string.tutorial_step7_desc),
+                title = resources.getString(R.string.tutorial_step7_title),
+                description = resources.getString(R.string.tutorial_step7_desc),
                 gestureType = GestureType.HISTORY_POSITION_TOGGLE,
-                hintText = context.getString(R.string.tutorial_step7_hint)
+                hintText = resources.getString(R.string.tutorial_step7_hint)
             ),
             TutorialStepInfo(
-                title = context.getString(R.string.tutorial_step8_title),
-                description = context.getString(R.string.tutorial_step8_desc),
+                title = resources.getString(R.string.tutorial_step8_title),
+                description = resources.getString(R.string.tutorial_step8_desc),
                 gestureType = GestureType.QUICK_PALETTE,
-                hintText = context.getString(R.string.tutorial_step8_hint)
+                hintText = resources.getString(R.string.tutorial_step8_hint)
             )
         )
     }
@@ -331,9 +331,9 @@ fun TutorialOverlay(
                                         tutorialOverlayState = null
                                         val chosen = lastTarget
                                         tutorialSelectedFeedback = if (chosen == SwipeDownTarget.NOTIFICATIONS) {
-                                            context.getString(R.string.quick_action_notifications_title)
+                                            resources.getString(R.string.quick_action_notifications_title)
                                         } else {
-                                            context.getString(R.string.quick_action_quick_settings_title)
+                                            resources.getString(R.string.quick_action_quick_settings_title)
                                         }
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         currentScheduleDelayedNextStep()
@@ -677,13 +677,13 @@ fun TutorialOverlay(
                     onSelectColor = { bucket ->
                         tutorialPaletteOverlayState = null
                         tutorialPaletteColor = bucket
-                        tutorialSelectedFeedback = context.getString(R.string.side_overlay_colors_title)
+                        tutorialSelectedFeedback = resources.getString(R.string.side_overlay_colors_title)
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         scheduleDelayedNextStep()
                     },
                     onOpenHistoryMenu = {
                         tutorialPaletteOverlayState = null
-                        tutorialSelectedFeedback = context.getString(R.string.history_menu_title)
+                        tutorialSelectedFeedback = resources.getString(R.string.history_menu_title)
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         scheduleDelayedNextStep()
                     },

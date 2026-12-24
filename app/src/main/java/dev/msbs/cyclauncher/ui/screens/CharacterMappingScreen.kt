@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +74,7 @@ fun CharacterMappingScreen(
     val shadowSettings = LocalShadowSettings.current
     val animationsEnabled = LocalAnimationsEnabled.current
     val context = LocalContext.current
+    val resources = LocalResources.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
@@ -98,9 +100,9 @@ fun CharacterMappingScreen(
         uri?.let {
             viewModel.importCharMappingsJson(it, merge = true) { result ->
                 result.onSuccess { count ->
-                    Toast.makeText(context, context.getString(R.string.char_map_import_success, count), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, resources.getString(R.string.char_map_import_success, count), Toast.LENGTH_SHORT).show()
                 }.onFailure { error ->
-                    Toast.makeText(context, context.getString(R.string.char_map_import_failed, error.message ?: ""), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, resources.getString(R.string.char_map_import_failed, error.message ?: ""), Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -294,11 +296,11 @@ fun CharacterMappingScreen(
                             val symbol = viewModel.extractFirstSymbol(inputSymbol)
                             if (symbol.isNotEmpty()) {
                                 viewModel.addOrUpdateCharMapping(symbol, selectedTargetChar)
-                                Toast.makeText(context, context.getString(R.string.char_map_mapped_success, symbol, selectedTargetChar), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, resources.getString(R.string.char_map_mapped_success, symbol, selectedTargetChar), Toast.LENGTH_SHORT).show()
                                 inputSymbol = ""
                                 keyboardController?.hide()
                             } else {
-                                Toast.makeText(context, context.getString(R.string.char_map_invalid_input), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, resources.getString(R.string.char_map_invalid_input), Toast.LENGTH_SHORT).show()
                             }
                         },
                         interactionSource = addInteractionSource,
@@ -471,7 +473,7 @@ fun CharacterMappingScreen(
                             "Я" to 'Y', "я" to 'Y'
                         )
                         viewModel.addCharMappings(cyrillicPreset)
-                        Toast.makeText(context, context.getString(R.string.char_map_added_cyrillic), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.char_map_added_cyrillic), Toast.LENGTH_SHORT).show()
                     }
                 )
 
@@ -487,7 +489,7 @@ fun CharacterMappingScreen(
                             "📅" to 'C', "📁" to 'F', "❤️" to 'H', "⭐" to 'S'
                         )
                         viewModel.addCharMappings(emojiPreset)
-                        Toast.makeText(context, context.getString(R.string.char_map_added_emoji), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.char_map_added_emoji), Toast.LENGTH_SHORT).show()
                     }
                 )
 
@@ -503,7 +505,7 @@ fun CharacterMappingScreen(
                             "å" to 'A', "Æ" to 'A', "æ" to 'A', "Ø" to 'O', "ø" to 'O'
                         )
                         viewModel.addCharMappings(umlautPreset)
-                        Toast.makeText(context, context.getString(R.string.char_map_added_german), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.char_map_added_german), Toast.LENGTH_SHORT).show()
                     }
                 )
 
@@ -524,7 +526,7 @@ fun CharacterMappingScreen(
                             "ه" to 'H', "و" to 'W', "ي" to 'Y', "ى" to 'Y'
                         )
                         viewModel.addCharMappings(arabicPreset)
-                        Toast.makeText(context, context.getString(R.string.char_map_added_arabic), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.char_map_added_arabic), Toast.LENGTH_SHORT).show()
                     }
                 )
 
@@ -543,7 +545,7 @@ fun CharacterMappingScreen(
                             "Ñ" to 'N', "ñ" to 'N', "Ù" to 'U', "ù" to 'U'
                         )
                         viewModel.addCharMappings(romancePreset)
-                        Toast.makeText(context, context.getString(R.string.char_map_added_romance), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.char_map_added_romance), Toast.LENGTH_SHORT).show()
                     }
                 )
             }
@@ -641,7 +643,7 @@ fun CharacterMappingScreen(
                             shadowColorOverride = shadowSettings.shadowColorOverride,
                             onRemoveSymbol = { symbol ->
                                 viewModel.removeCharMapping(symbol)
-                                Toast.makeText(context, context.getString(R.string.char_map_removed_symbol, symbol), Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, resources.getString(R.string.char_map_removed_symbol, symbol), Toast.LENGTH_SHORT).show()
                             },
                             onAddSymbolClick = {
                                 selectedTargetChar = targetChar
@@ -730,7 +732,7 @@ fun CharacterMappingScreen(
                                             IconButton(
                                                 onClick = {
                                                     viewModel.removeCharMapping(symbol)
-                                                    Toast.makeText(context, context.getString(R.string.char_map_removed_symbol, symbol), Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, resources.getString(R.string.char_map_removed_symbol, symbol), Toast.LENGTH_SHORT).show()
                                                 },
                                                 modifier = Modifier.size(24.dp)
                                             ) {
@@ -789,7 +791,7 @@ fun CharacterMappingScreen(
                     onClick = {
                         viewModel.resetCharMappings()
                         showResetConfirmDialog = false
-                        Toast.makeText(context, context.getString(R.string.char_map_reset_toast), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.char_map_reset_toast), Toast.LENGTH_SHORT).show()
                     }
                 ) {
                     Text(

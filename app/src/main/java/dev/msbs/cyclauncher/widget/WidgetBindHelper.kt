@@ -33,6 +33,13 @@ object WidgetBindHelper {
     private const val HIGHLIGHT_HAND_PADDING_DP = 56
     private const val HIGHLIGHT_CARD_PADDING_DP = 8
 
+    private fun Bundle.includeDisplay(context: Context) {
+        if (Build.VERSION.SDK_INT >= 37) {
+            val id = WidgetPolicy.displayUpdate(Build.VERSION.SDK_INT, context.findActivity()?.display?.displayId, null)
+            if (id != null) putInt(AppWidgetManager.OPTION_APPWIDGET_DISPLAY_ID, id)
+        }
+    }
+
     /**
      * Computes the actual inner content width in DP for a Highlight screen widget card,
      * matching HighlightScreen's 56dp hand-side inset and 8dp card horizontal padding.
@@ -66,6 +73,7 @@ object WidgetBindHelper {
             ?: (context.resources.displayMetrics.widthPixels / displayDensity).toInt()
         val targetWidthDp = computeHighlightWidgetWidthDp(screenWidthDp, 1.0f)
         return Bundle().apply {
+            includeDisplay(context)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, targetWidthDp)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, targetWidthDp)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, optimalHeight)
@@ -86,6 +94,7 @@ object WidgetBindHelper {
             ?: (context.resources.displayMetrics.widthPixels / displayDensity).toInt()
         val targetWidthDp = (screenWidthDp * 0.5f).toInt().coerceAtLeast(40)
         return Bundle().apply {
+            includeDisplay(context)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, targetWidthDp)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, targetWidthDp)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 140)

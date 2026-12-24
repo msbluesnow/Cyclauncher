@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import dev.msbs.cyclauncher.widget.WidgetPolicy
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -108,8 +110,10 @@ private data class WidgetPreviewCacheKey(
 )
 
 private object WidgetPreviewBitmapCache {
-    private const val MAX_ENTRIES = 64
-    private val cache = LruCache<WidgetPreviewCacheKey, ImageBitmap>(MAX_ENTRIES)
+    private val cache = object : LruCache<WidgetPreviewCacheKey, ImageBitmap>(WidgetPolicy.PREVIEW_BYTES) {
+        override fun sizeOf(key: WidgetPreviewCacheKey, value: ImageBitmap): Int =
+            WidgetPolicy.previewCost(value.asAndroidBitmap().allocationByteCount)
+    }
 
     fun get(key: WidgetPreviewCacheKey): ImageBitmap? = cache.get(key)
 
