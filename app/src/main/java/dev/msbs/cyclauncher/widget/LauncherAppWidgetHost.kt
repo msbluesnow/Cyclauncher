@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.util.SizeF
 import android.view.MotionEvent
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.AdapterViewAnimator
 import android.widget.FrameLayout
 
@@ -103,64 +104,72 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         return super.dispatchTouchEvent(ev)
     }
 
-    private var lastDisplayId: Int? = null
+    private val hostOptions = WidgetHostOptions()
+    private val displayObserver = ViewTreeObserver.OnPreDrawListener {
+        syncWidgetDisplay(retry = false)
+        true
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        syncWidgetDisplay()
+        if (Build.VERSION.SDK_INT >= 37) {
+            // Moving to an identically configured display can redraw without laying out the view.
+            viewTreeObserver.addOnPreDrawListener(displayObserver)
+        }
+        retryWidgetOptions()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) retryWidgetOptions()
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
-        syncWidgetDisplay()
+        if (changed) retryWidgetOptions()
+    }
+
+    private fun retryWidgetOptions() {
+        syncWidgetDisplay(retry = true)
+        hostOptions.size.pending?.let { hostOptions.size.update(it, send = ::sendWidgetSize) }
     }
 
     /** API 37 updateAppWidgetSize can skip an equal-size move to a different display. */
-    private fun syncWidgetDisplay() {
+    private fun syncWidgetDisplay(retry: Boolean) {
         if (Build.VERSION.SDK_INT < 37 || appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        val id = WidgetPolicy.displayUpdate(Build.VERSION.SDK_INT, display?.displayId, lastDisplayId) ?: return
-        val key = AppWidgetManager.OPTION_APPWIDGET_DISPLAY_ID
-        try {
-            // A newly attached view may already have the correct options from binding.
-            val stored = lastDisplayId ?: AppWidgetManager.getInstance(context)
+        val option = hostOptions.display
+        val id = WidgetPolicy.displayUpdate(Build.VERSION.SDK_INT, display?.displayId, option.applied) ?: return
+        option.update(id, retry) {
+            val key = AppWidgetManager.OPTION_APPWIDGET_DISPLAY_ID
+            val stored = option.applied ?: AppWidgetManager.getInstance(context)
                 .getAppWidgetOptions(appWidgetId).getInt(key, -1)
             if (stored != id) updateAppWidgetOptions(Bundle().apply { putInt(key, id) })
-            lastDisplayId = id
-        } catch (_: RuntimeException) {
-            // The profile or provider may no longer be available. Retry on reattachment.
-            lastDisplayId = id
         }
     }
 
     override fun onDetachedFromWindow() {
-        lastDisplayId = null
+        if (Build.VERSION.SDK_INT >= 37) viewTreeObserver.removeOnPreDrawListener(displayObserver)
+        hostOptions.detach()
         super.onDetachedFromWindow()
     }
 
-    private var lastAppliedWidthDp: Int = -1
-    private var lastAppliedHeightDp: Int = -1
-
     override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
         super.setAppWidget(appWidgetId, info)
-        lastDisplayId = null
-        lastAppliedWidthDp = -1
-        lastAppliedHeightDp = -1
+        hostOptions.bind(appWidgetId)
     }
 
-    /**
-     * Updates widget size options on the host view so provider layouts re-measure
-     * and adapt responsively to user dimensions without duplicate Binder IPC.
-     */
+    /** Sends the requested dimensions once the system accepts them for this widget. */
     fun applyWidgetSize(widthDp: Int, heightDp: Int) {
-        val safeWidth = widthDp.coerceAtLeast(40)
-        val safeHeight = heightDp.coerceAtLeast(40)
-
-        if (safeWidth == lastAppliedWidthDp && safeHeight == lastAppliedHeightDp) {
-            return
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+        val size = WidgetSize(widthDp.coerceAtLeast(40), heightDp.coerceAtLeast(40))
+        hostOptions.size.update(size, send = ::sendWidgetSize)
+        if (hostOptions.size.applied == size && hostOptions.display.pending != null) {
+            syncWidgetDisplay(retry = true)
         }
-        lastAppliedWidthDp = safeWidth
-        lastAppliedHeightDp = safeHeight
+    }
 
+    private fun sendWidgetSize(size: WidgetSize) {
+        val (safeWidth, safeHeight) = size
         val options = Bundle().apply {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, safeWidth)
             putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, safeWidth)
@@ -175,16 +184,14 @@ class LauncherAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
                 @Suppress("DEPRECATION")
                 updateAppWidgetSize(options, safeWidth, safeHeight, safeWidth, safeHeight)
             }
-        } catch (_: Exception) {
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    options.putParcelableArrayList(
-                        AppWidgetManager.OPTION_APPWIDGET_SIZES,
-                        arrayListOf(SizeF(safeWidth.toFloat(), safeHeight.toFloat()))
-                    )
-                }
-                AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, options)
-            } catch (_: Exception) {}
+        } catch (_: RuntimeException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                options.putParcelableArrayList(
+                    AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                    arrayListOf(SizeF(safeWidth.toFloat(), safeHeight.toFloat()))
+                )
+            }
+            AppWidgetManager.getInstance(context).updateAppWidgetOptions(appWidgetId, options)
         }
     }
 }
