@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to **Cyclauncher**! We welcome bug fixes, performance optimizations, feature additions, and documentation improvements.
 
-This guide provides an overview of the project setup, architectural conventions, and the workflow for submitting pull requests.
+This guide covers project setup, architecture and pull requests. For changes to screens, menus, gestures or settings, start with the [Design Guidelines](#design-guidelines).
 
 > [!NOTE]
 > **v1.3.0 Latest Release**: Cyclauncher is now at **v1.3.0 / Build 31**. Contributions focusing on **bug fixes, crash resolutions, stability, performance polish, accessibility, and translations** remain actively encouraged and prioritized.
@@ -78,7 +78,8 @@ app/src/main/java/dev/msbs/cyclauncher/
 ├── ui/                            # User Interface
 │   ├── components/
 │   │   ├── AppActionMenu.kt             # Context menu (Standard & Compact layouts, shortcuts, uninstall)
-│   │   ├── AppUiComponents.kt           # Shared UI elements (AppIconPainter, AppListItemWithIcon)
+│   │   ├── AppUiComponents.kt           # Shared controls, headers, popup positioning, menus and modals
+│   │   ├── ScreenScrim.kt               # Optional black or white layer over the wallpaper
 │   │   ├── ContributorsDialog.kt        # In-app contributors showcase modal
 │   │   ├── CustomWidgetPickerSheet.kt   # Bottom sheet widget picker with search, accordions, and live previews
 │   │   ├── KeepAndroidOpenBanner.kt     # Keep Android Open countdown banner & FreeDroidWarn integration
@@ -95,9 +96,9 @@ app/src/main/java/dev/msbs/cyclauncher/
 │   │   ├── CharacterMappingScreen.kt    # Custom character, emoji, and foreign alphabet mapping rules
 │   │   └── AutoTagsScreen.kt            # AI-assisted tagging import/export workflow
 │   └── theme/
-│       ├── AccentColor.kt               # Echo Icon Theme palette, dynamic Material You & custom color engine
-│       ├── PopupTheme.kt                # Proximity-aware popup menus, dialog styling & adaptive shadows
-│       └── PrimaryTextColor.kt          # White/Black text modes with adaptive drop-shadow calculation
+│       ├── AccentColor.kt               # Echo presets, adaptive wallpaper hue shift and custom colors
+│       ├── PopupTheme.kt                # Menu and dialog backgrounds, content, borders and dividers
+│       └── PrimaryTextColor.kt          # Text, shadows, capsule fills and borders
 │
 └── utils/                         # Utilities
     └── StorageUtils.kt            # Direct Boot & safe device-protected storage context helper
@@ -124,6 +125,51 @@ app/src/main/java/dev/msbs/cyclauncher/
 8. **Single-Pass Text Measurements:** Dynamic text resizing (`AutoResizingText`) utilizes single-pass `rememberTextMeasurer` calculations to eliminate measurement flickers and layout thrashing.
 9. **Multi-Language Architecture:** Native per-app locale switching (`LocaleUtils`) supports 7 languages (English, Spanish, German, Russian, Chinese, Hindi, Japanese) integrated with Android 13+ `LocaleManager`.
 
+---
+
+## Design Guidelines
+
+Cyclauncher's **AR design** keeps the user's wallpaper as the backdrop across Home, Search, Highlights and Settings. Keep the screen transparent, group related controls in subtle rounded surfaces (capsules), and open actions close to the user's thumb. Let users decide how much of the wallpaper to reveal.
+
+### How transparency works
+
+In **Settings → Background & Capsules**, select a layer to adjust its slider. Tap the selected layer again to switch between black and white. [LauncherViewModel](app/src/main/java/dev/msbs/cyclauncher/LauncherViewModel.kt) tracks these choices independently. Background and Capsules default to black behind white text and white behind black text. Once the user chooses a layer color, changing the text color preserves that choice.
+
+| Layer | Default | What the slider controls |
+| --- | --- | --- |
+| Background | 0% | Opacity of a single `ScreenScrimLayer` behind the launcher pages. At 0% the wallpaper is unobstructed by the scrim. At 100% the scrim covers it. |
+| Capsules | 0% | Contrast boost. At 0% each component keeps its base fill. At 100% outer fills reach 81% opacity and nested fills reach 100%. |
+| Pop-up | Dark, 81% | Background opacity of menus and dialogs. The default lets 19% of the backdrop through. Text and icons keep their own opacity. |
+
+Apply opacity to the **fill**. Fading the entire container also fades its children. [MainActivity](app/src/main/java/dev/msbs/cyclauncher/MainActivity.kt) draws the shared scrim once and provides the theme through `LauncherCompositionLocals`. Keep page backgrounds transparent to avoid double dimming. For launcher pages, system bar icon contrast follows wallpaper brightness below 45% background opacity and the chosen scrim color from 45% upward.
+
+Use [`capsuleColor` and `capsuleBorderColor`](app/src/main/java/dev/msbs/cyclauncher/ui/theme/PrimaryTextColor.kt) for cards and controls. Fill opacity increases linearly from its base to its limit. The border uses the opposite color. Its opacity is `baseBorderAlpha × (1 + 1.5 × boost)`, capped at 50%, with boost ranging from 0 to 1. These examples show each fill before compositing.
+
+| Settings component | 0% boost | 50% boost | 100% boost |
+| --- | ---: | ---: | ---: |
+| Outer card · `capsuleColor(0.05f)` | 5% | 43% | 81% |
+| Selector · `capsuleColor(0.08f, isNested = true)` | 8% | 54% | 100% |
+
+### Color and readability
+
+- **On the wallpaper**, use `primaryTextColor.color` for labels. Pass the user's shadow toggle and color override to `getShadow` and use `ShadowedIcon` for matching icons. Keep shadows off when disabled.
+- **For emphasis**, use the current [`AccentColor`](app/src/main/java/dev/msbs/cyclauncher/ui/theme/AccentColor.kt) for headings, selections and primary actions. It can come from an Echo preset, a custom color or the wallpaper. The adaptive hue shift produces brighter accents on dark wallpapers and deeper shades on light ones. Use the resolved color from the ViewModel. On filled accent buttons, use the separate `buttonTextColor` preference.
+- **Inside menus and dialogs**, use [`LocalPopupTheme`](app/src/main/java/dev/msbs/cyclauncher/ui/theme/PopupTheme.kt). Both `backgroundColor` and `solidBackgroundColor` read `LocalPopupAlpha`. Pair the black or white fill with the theme's `contentColor`, `secondaryContentColor`, `borderColor` and `dividerColor`. Keep tonal elevation at zero to preserve the chosen color.
+
+### Settings, windows and one-handed use
+
+- **Extend the closest existing control.** In [SettingsScreen](app/src/main/java/dev/msbs/cyclauncher/ui/screens/SettingsScreen.kt), **Main Screen → Reverse Highlights swipe** fits in the existing dropdown. Its arrow shows the resulting direction. Bold accent text and a checkmark indicate selection, and checkbox semantics expose the state to screen readers.
+- **Match the surrounding layout.** In Settings, corner radii are 16 dp for the outer card, 8 dp for compact selectors and 14 dp for the Main Screen dropdown. Use the same 1 dp themed borders as neighboring controls. For sliders, preview changes during the drag and save on release.
+- **Reuse [shared components](app/src/main/java/dev/msbs/cyclauncher/ui/components/AppUiComponents.kt).** Use `ScreenTopBar` for headers and `TouchMarqueeText` for long single-line labels. Anchor action menus with `rememberClampedPopupOffset` to keep them on screen. Follow `BaseLauncherConfirmDialog` for confirmations. `AppDropdownMenu` and `AppModalDialog` open and close instantly when animations are disabled.
+- **Preserve thumb reach.** Respect `HandSide` and system bar insets. The [Highlights swipe](app/src/main/java/dev/msbs/cyclauncher/model/HighlightSwipe.kt) starts near the center of Home and defaults toward the selected hand. Reversing it changes only that gesture. Keep the edges available for system Back and preserve Search scrolling, alphabet navigation and widget interaction.
+
+### Visual review on a physical device
+
+- [ ] Check light, dark and busy wallpapers. Vary each slider independently at 0%, 50% and 100%. Verify that changing one layer leaves the others' settings intact.
+- [ ] Try both text colors and popup themes, shadows on and off, and preset, custom and wallpaper accents. Check selected and unselected states with a low-contrast accent.
+- [ ] Try both hands, a long translated label and larger text. Disable animations, marquee and haptics. Check menu placement, dismissal and system Back. Attach screenshots or a recording of the affected states to the PR.
+
+---
 
 ## 🐛 Reporting Issues
 
