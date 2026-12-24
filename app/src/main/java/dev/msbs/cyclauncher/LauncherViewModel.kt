@@ -14,6 +14,7 @@ import dev.msbs.cyclauncher.model.AppInfo
 import dev.msbs.cyclauncher.model.AppShortcut
 import dev.msbs.cyclauncher.model.ProfileType
 import dev.msbs.cyclauncher.model.isVisible
+import dev.msbs.cyclauncher.model.selectPrewarmKeys
 import dev.msbs.cyclauncher.model.FavoriteItem
 import dev.msbs.cyclauncher.model.HighlightSection
 import dev.msbs.cyclauncher.model.PinnedShortcutRecord
@@ -1726,13 +1727,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     val favorites: StateFlow<List<String>> = actionsManager.favorites
 
-    val historyApps: StateFlow<List<AppInfo>> = combine(apps, actionsManager.history) { all, ids ->
-        val appMap = all.associateBy { it.componentKey }
+    // Only the visible app snapshot changes the index. History, tag and favorite edits reuse it.
+    private val appsByComponentKey = apps.map { all ->
+        all.associateBy { it.componentKey }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    val historyApps: StateFlow<List<AppInfo>> = combine(appsByComponentKey, actionsManager.history) { appMap, ids ->
         ids.mapNotNull { id -> appMap[id] }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    val searchHistoryApps: StateFlow<List<AppInfo>> = combine(apps, actionsManager.searchHistory, actionsManager.recentlyUpdated) { all, ids, updated ->
-        val appMap = all.associateBy { it.componentKey }
+    val searchHistoryApps: StateFlow<List<AppInfo>> = combine(
+        appsByComponentKey, actionsManager.searchHistory, actionsManager.recentlyUpdated
+    ) { appMap, ids, updated ->
         ids.filter { id -> !updated.contains(id) && !updated.contains(id.substringBefore('/')) }
             .mapNotNull { id -> appMap[id] }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -2209,14 +2215,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     val favoriteItems: StateFlow<List<FavoriteItem>> = combine(
-        apps,
+        appsByComponentKey,
         tags,
         tagToAppsFlow,
         tagAppOrders,
         actionsManager.favorites
-    ) { allApps, allTags, tagToAppsMap, allTagOrders, ids ->
-        if (allApps.isEmpty()) return@combine emptyList()
-        val appMap = allApps.associateBy { it.componentKey }
+    ) { appMap, allTags, tagToAppsMap, allTagOrders, ids ->
+        if (appMap.isEmpty()) return@combine emptyList()
         val tagMap = allTags.associateBy { it.id }
         ids.mapNotNull { id ->
             if (id.startsWith("tag:")) {
@@ -4024,8 +4029,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     if (!isActive || profileStateGeneration != loadGen) return@launch
                 }
 
-                val keysToPrewarm = (actionsManager.favorites.value + actionsManager.history.value).distinct()
-                prewarmIcons(keysToPrewarm)
+                prewarmActiveIcons()
 
                 // Wait for any in-flight icon pack parse or Direct Boot unlock reload before indexing colors
                 // so stock icons are never committed under the icon pack's version hash (SEAM-07)
@@ -4125,14 +4129,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * strictly filtered against unlocked loaded apps so locked Private Space icons are never fetched.
      */
     fun prewarmActiveIcons() {
-        val unlockedKeys = buildIndexableAppsSnapshot(_apps.value).mapTo(HashSet()) { it.componentKey }
-        if (unlockedKeys.isEmpty()) return
-        val keys = (actionsManager.favorites.value + actionsManager.history.value)
-            .asSequence()
-            .filter { !it.startsWith("tag:") && it in unlockedKeys }
-            .distinct()
-            .toList()
-        prewarmIcons(keys)
+        prewarmIcons(actionsManager.favorites.value + actionsManager.history.value)
     }
 
     /**
@@ -4141,15 +4138,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * Strictly filters against currently unlocked apps and shortcuts to prevent locked Private Space cache leaks.
      */
     fun prewarmIcons(componentKeys: Collection<String>) {
-        if (componentKeys.isEmpty()) return
-        val unlockedKeys = buildIndexableAppsSnapshot(_apps.value).mapTo(HashSet()) { it.componentKey }
-        if (unlockedKeys.isEmpty()) return
-        val allowedKeys = componentKeys
-            .asSequence()
-            .filter { !it.startsWith("tag:") && it in unlockedKeys }
-            .distinct()
-            .take(40)
-            .toList()
+        val generation = profileStateGeneration
+        val available = unlockedSerials.value
+        val allowedKeys = selectPrewarmKeys(componentKeys) {
+            // The installed list may still contain the previous profile while a rescan runs.
+            val privateSerial = _privateSpaceUser.value?.let { profileSerialCache[it] }
+            val locked = _isPrivateSpaceLocked.value
+            buildIndexableAppsSnapshot(_apps.value).mapNotNullTo(HashSet()) { app ->
+                if (app.profileType.isVisible(app.userSerialNumber, available, privateSerial, locked)) {
+                    app.componentKey
+                } else null
+            }
+        }
         if (allowedKeys.isEmpty()) return
         prewarmJob?.cancel()
         prewarmJob = viewModelScope.launch(Dispatchers.IO.limitedParallelism(2)) {
@@ -4159,7 +4159,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val density = app.resources.displayMetrics.density
                 val px = (48 * density).roundToInt().coerceAtLeast(1)
                 for (key in allowedKeys) {
-                    if (!isActive) break
+                    if (!isActive || generation != profileStateGeneration || available !== unlockedSerials.value) break
                     val requestData: Any = if (ShortcutKey.isShortcutKey(key)) {
                         ShortcutHelper.iconPrewarmKeyFactory?.invoke(key) ?: continue
                     } else {

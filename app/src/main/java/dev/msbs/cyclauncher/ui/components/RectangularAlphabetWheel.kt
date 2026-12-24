@@ -291,7 +291,8 @@ fun RectangularAlphabetWheel(
                     AlphabetLetterItem(
                         letter = letter,
                         index = index,
-                        selectedLetter = selectedLetter,
+                        hasSelection = selectedLetter != null,
+                        activeIndexProvider = { activeIndex },
                         floatIndexProvider = { floatIndex },
                         stepSize = stepSize,
                         fontSize = fontSize,
@@ -461,7 +462,8 @@ fun AppsGrid(
 private fun AlphabetLetterItem(
     letter: Char,
     index: Int,
-    selectedLetter: Char?,
+    hasSelection: Boolean,
+    activeIndexProvider: () -> Int,
     floatIndexProvider: () -> Float,
     stepSize: Dp,
     fontSize: androidx.compose.ui.unit.TextUnit,
@@ -472,14 +474,10 @@ private fun AlphabetLetterItem(
     onClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val isExactState = remember {
-        derivedStateOf {
-            if (selectedLetter == null) return@derivedStateOf false
-            val floatIndex = floatIndexProvider()
-            val dist = abs(floatIndex - index).let { if (it > 13.5f) 27f - it else it }
-            dist < 0.5f
-        }
+    val glowAlphaState = remember(index, hasSelection, activeIndexProvider, floatIndexProvider) {
+        derivedStateOf { wheelGlowAlpha(index, hasSelection, activeIndexProvider, floatIndexProvider) }
     }
+    val isExactState = remember(glowAlphaState) { derivedStateOf { glowAlphaState.value > 0f } }
 
     val density = LocalDensity.current
     val currentOnClick by rememberUpdatedState(onClick)
@@ -490,7 +488,7 @@ private fun AlphabetLetterItem(
         modifier = modifier
             .size(stepSize)
             .graphicsLayer {
-                if (selectedLetter == null) {
+                if (!hasSelection) {
                     translationX = pos.x
                     translationY = pos.y
                     scaleX = 1.0f
@@ -510,11 +508,7 @@ private fun AlphabetLetterItem(
                 }
             }
             .drawBehind {
-                if (selectedLetter == null) return@drawBehind
-                val floatIndex = floatIndexProvider()
-                val dist = abs(floatIndex - index).let { if (it > 13.5f) 27f - it else it }
-                val glowAlpha = (1f - dist * 2f).coerceIn(0f, 1f)
-                
+                val glowAlpha = glowAlphaState.value
                 if (glowAlpha > 0f) {
                     drawCircle(
                         color = accentColor.glowColor.copy(alpha = accentColor.glowColor.alpha * glowAlpha),
