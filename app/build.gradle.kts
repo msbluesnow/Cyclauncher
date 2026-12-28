@@ -76,7 +76,6 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
 
     implementation(libs.coil.compose)
-    implementation(libs.freedroidwarn)
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {

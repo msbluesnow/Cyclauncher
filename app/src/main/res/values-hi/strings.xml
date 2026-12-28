@@ -253,6 +253,7 @@
     <string name="kao_subtitle">अपने ऐप चुनने की आज़ादी</string>
     <string name="kao_banner_summary">Google धीरे-धीरे डेवलपर की पहचान की पुष्टि करना अनिवार्य कर रहा है। जिन डेवलपर की पहचान की पुष्टि नहीं हुई है, उनके ऐप इंस्टॉल या अपडेट करने के लिए अतिरिक्त कदम उठाने पड़ सकते हैं।</string>
     <string name="kao_learn_more">और जानें</string>
+    <string name="kao_solutions">समाधान</string>
     <string name="kao_website">अभियान की साइट</string>
     <string name="kao_what_is_happening">क्या हो रहा है?</string>
     <string name="kao_dialog_explanation">सितंबर 2026 में Google ने ब्राज़ील, इंडोनेशिया, सिंगापुर और थाईलैंड में प्रमाणित Android डिवाइस पर चुनिंदा स्टोर के ऐप की जाँच शुरू की। Google ने 2027 में इस जाँच को दुनिया भर में लागू करने की योजना की घोषणा की है।\n\nAndroid में एक विशेष विकल्प है जिससे आप उन डेवलपर के ऐप इंस्टॉल कर सकते हैं जिनकी पहचान की पुष्टि नहीं हुई है। इसे पहली बार चालू करने के लिए 24 घंटे इंतज़ार करना पड़ता है।</string>

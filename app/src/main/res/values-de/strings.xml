@@ -252,6 +252,7 @@
     <string name="kao_subtitle">Freie App-Wahl</string>
     <string name="kao_banner_summary">Google führt schrittweise die Entwicklerverifizierung ein. Für die Installation und Aktualisierung von Apps nicht verifizierter Entwickler können zusätzliche Schritte nötig sein.</string>
     <string name="kao_learn_more">Mehr Erfahren</string>
+    <string name="kao_solutions">Lösungen</string>
     <string name="kao_website">Zur Kampagne</string>
     <string name="kao_what_is_happening">Was passiert hier?</string>
     <string name="kao_dialog_explanation">Im September 2026 begann Google in Brasilien, Indonesien, Singapur und Thailand, Apps aus ausgewählten Stores auf zertifizierten Android-Geräten zu prüfen. Google hat angekündigt, die Prüfungen 2027 weltweit auszuweiten.\n\nAndroid bietet eine erweiterte Option für die Installation von Apps nicht verifizierter Entwickler. Bei der ersten Aktivierung gilt eine Wartezeit von 24 Stunden.</string>

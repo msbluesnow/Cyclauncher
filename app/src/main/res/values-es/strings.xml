@@ -252,6 +252,7 @@
     <string name="kao_subtitle">Libertad para elegir tus apps</string>
     <string name="kao_banner_summary">Google está introduciendo la verificación de desarrolladores por etapas. Instalar o actualizar apps de desarrolladores sin verificar puede requerir pasos adicionales.</string>
     <string name="kao_learn_more">Más Información</string>
+    <string name="kao_solutions">Soluciones</string>
     <string name="kao_website">Ver campaña</string>
     <string name="kao_what_is_happening">¿Qué está pasando?</string>
     <string name="kao_dialog_explanation">En septiembre de 2026, Google empezó a comprobar las apps de algunas tiendas en dispositivos Android certificados en Brasil, Indonesia, Singapur y Tailandia. Google anunció que planea ampliar estos controles a todo el mundo en 2027.\n\nAndroid ofrece una opción avanzada para instalar apps de desarrolladores sin verificar. Para activarla por primera vez hay que esperar 24 horas.</string>

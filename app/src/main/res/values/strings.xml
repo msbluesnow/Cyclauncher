@@ -252,6 +252,7 @@
     <string name="kao_subtitle">Freedom to choose your apps</string>
     <string name="kao_banner_summary">Google is rolling out developer verification in stages. Installing or updating apps from unverified developers may take extra steps.</string>
     <string name="kao_learn_more">Learn More</string>
+    <string name="kao_solutions">Solutions</string>
     <string name="kao_website">Campaign site</string>
     <string name="kao_what_is_happening">What is happening?</string>
     <string name="kao_dialog_explanation">In September 2026, Google began checking apps from select stores on certified Android devices in Brazil, Indonesia, Singapore and Thailand. Google announced plans to expand these checks worldwide in 2027.\n\nAndroid offers an advanced option for installing apps from unverified developers. The initial setup requires a 24-hour wait.</string>

@@ -252,6 +252,7 @@
     <string name="kao_subtitle">自由选择应用</string>
     <string name="kao_banner_summary">Google 正在分阶段推行开发者身份验证。安装或更新未通过身份验证的开发者提供的应用时，可能需要额外操作。</string>
     <string name="kao_learn_more">了解更多</string>
+    <string name="kao_solutions">解决方案</string>
     <string name="kao_website">倡议网站</string>
     <string name="kao_what_is_happening">正在发生什么？</string>
     <string name="kao_dialog_explanation">2026 年 9 月，Google 开始在巴西、印度尼西亚、新加坡和泰国的认证 Android 设备上检查来自部分应用商店的应用。Google 已宣布计划于 2027 年将检查范围扩大到全球。\n\nAndroid 提供了高级选项，允许安装未通过身份验证的开发者提供的应用。首次启用该选项需要等待 24 小时。</string>

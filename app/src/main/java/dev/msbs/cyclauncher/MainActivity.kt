@@ -89,6 +89,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
+    private var upgradeNotice: android.app.AlertDialog? = null
 
     private var isDefaultLauncherCached = false
     private var isHighlightScreenActive = false
@@ -111,6 +112,7 @@ class MainActivity : ComponentActivity() {
         private const val STATE_PENDING_WIDGET_CFG_CODES = "pending_widget_cfg_codes"
         private const val STATE_PENDING_WIDGET_CFG_IDS = "pending_widget_cfg_ids"
         private const val STATE_PENDING_WIDGET_CFG_RECONFIG = "pending_widget_cfg_reconfig"
+        private const val PREF_ACKNOWLEDGED_VERSION = "versionCodeWarn"
     }
 
     private val overlayReceiver = object : BroadcastReceiver() {
@@ -347,14 +349,10 @@ class MainActivity : ComponentActivity() {
         applySystemBarStyle(computeIsDarkBackdrop())
 
         try {
-            val currentVersionCode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getPackageInfo(packageName, 0).versionCode
-            }
-            org.woheller69.freeDroidWarn.FreeDroidWarn.showWarningOnUpgrade(this, currentVersionCode)
+            showKeepAndroidOpenNoticeIfNeeded()
         } catch (_: Exception) {
+            // An unavailable preference store or dialog window must not prevent launcher startup.
+            android.util.Log.w("Cyclauncher", "Could not show the Keep Android Open notice")
         }
 
         setContent {
@@ -664,6 +662,27 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun showKeepAndroidOpenNoticeIfNeeded() {
+        if (!isUserUnlockedSafe()) return
+
+        // Keep FreeDroidWarn's default preferences and acknowledgement key across upgrades.
+        val prefs = getSharedPreferences("${packageName}_preferences", MODE_PRIVATE)
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val version = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info).toInt()
+        if (version <= prefs.getInt(PREF_ACKNOWLEDGED_VERSION, 0)) return
+
+        upgradeNotice = android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.kao_title)
+            .setMessage(R.string.kao_banner_summary)
+            .setNegativeButton(R.string.kao_learn_more) { _, _ -> viewModel.openKeepAndroidOpenPage() }
+            .setNeutralButton(R.string.kao_solutions) { _, _ -> viewModel.openFreeDroidWarnSolutions() }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                prefs.edit().putInt(PREF_ACKNOWLEDGED_VERSION, version).apply()
+            }
+            .setOnDismissListener { upgradeNotice = null }
+            .show()
     }
 
     private fun registerWallpaperColorsListenerIfNeeded() {
@@ -983,6 +1002,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        upgradeNotice?.dismiss()
         viewModel.setWidgetHostDeleter(null)
         if (!isChangingConfigurations) {
             cancelPendingWidgetConfigurations()

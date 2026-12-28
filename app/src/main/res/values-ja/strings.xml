@@ -253,6 +253,7 @@
     <string name="kao_subtitle">アプリを自由に選ぶ権利</string>
     <string name="kao_banner_summary">Google は開発者の本人確認を段階的に導入しています。本人確認を済ませていない開発者のアプリをインストールまたは更新する際に、追加の手順が必要になる場合があります。</string>
     <string name="kao_learn_more">詳細を見る</string>
+    <string name="kao_solutions">対策</string>
     <string name="kao_website">公式サイト</string>
     <string name="kao_what_is_happening">何が起きているのか？</string>
     <string name="kao_dialog_explanation">2026年9月、Google はブラジル、インドネシア、シンガポール、タイの認定 Android 端末で、一部のストアから入手したアプリの確認を開始しました。2027年には対象を世界中に広げる計画を発表しています。\n\nAndroid には、本人確認を済ませていない開発者のアプリもインストールできる詳細設定があります。初めて有効にする際は24時間待つ必要があります。</string>

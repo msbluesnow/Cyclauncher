@@ -3111,6 +3111,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openGitHubPage() = openUrl("https://github.com/msbluesnow/Cyclauncher")
     fun openDiscordPage() = openUrl("https://discord.gg/Zw4EBe92Qn")
     fun openKeepAndroidOpenPage() = openUrl("https://keepandroidopen.org/")
+    fun openFreeDroidWarnSolutions() = openUrl("https://github.com/woheller69/FreeDroidWarn?tab=readme-ov-file#solutions")
 
     fun openGitHubProfile(username: String) {
         val clean = username.trim().removePrefix("@")
