@@ -6,7 +6,7 @@ This guide covers project setup, architecture and pull requests. For changes to 
 Maintainers can follow the [release guide](RELEASE.md). The [agent instructions](AGENTS.md) cover local integration and project skills.
 
 > [!NOTE]
-> **v1.3.0 Latest Release**: Cyclauncher is now at **v1.3.0 / Build 31**. Contributions focusing on **bug fixes, crash resolutions, stability, performance polish, accessibility, and translations** remain actively encouraged and prioritized.
+> **Cyclauncher v1.4.0 (Build 32)** adds a reversible Highlights swipe and improves Android 17 widget support, backup validation and profile handling. Contributions focusing on **bug fixes, crash resolutions, stability, performance polish, accessibility, and translations** remain actively encouraged and prioritized.
 
 ---
 
@@ -175,7 +175,7 @@ Use [`capsuleColor` and `capsuleBorderColor`](app/src/main/java/dev/msbs/cyclaun
 ## 🐛 Reporting Issues
 
 When filing a bug report in our [GitHub Issues](https://github.com/msbluesnow/Cyclauncher/issues), please ensure you provide the following to help us resolve it quickly:
-1. **App Version**: Always specify the exact version name or build code of the application you are running (e.g. `v1.3.0` or `31`). You can find this in the Settings screen or build config.
+1. **App Version**: Always specify the exact version name or build code of the application you are running (e.g. `v1.4.0` or `32`). You can find this in the Settings screen or build config.
 2. **Detailed Reproducing Steps**: Provide a step-by-step description of what triggers the issue.
 3. **Screen Recording (Highly Recommended)**: We highly prefer that you attach a screen recording/video showing the full process of reproducing the issue from start to finish. Visual context is incredibly helpful for tracing touch coordinates, gestures, and layout states.
 

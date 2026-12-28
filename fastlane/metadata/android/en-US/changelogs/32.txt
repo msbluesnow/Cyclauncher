@@ -1,0 +1,8 @@
+Choose which way to swipe to open Highlights.
+- Reverse the gesture in Settings under Main Screen. The tutorial follows your choice.
+- Widgets track display changes on Android 17.
+- Widget previews use a bounded cache.
+- Backup restores validate settings before applying them.
+- Improved handling of locked work profiles and Private Space.
+- Reduced work when loading icons and drawing the alphabet wheel.
+- Updated the Keep Android Open notice and removed its countdown.

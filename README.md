@@ -27,7 +27,7 @@
 Cyclauncher is **not just yet another bicycle**. Built entirely with **Jetpack Compose**, it is designed from the ground up for comfortable one-handed navigation and instant app access. Daily workflows are streamlined through an ergonomic side alphabet grid, an alternative rectangular alphabet wheel with inertia physics, chromatic icon color search, interactive tag folders, adaptive Hue Angle Shift theming, and an expandable widget hub.
 
 > [!TIP]
-> **Latest Release (v1.3.0)**: Cyclauncher **v1.3.0** (Build 31) is out! Download the signed release APK directly from [GitHub Releases](https://github.com/msbluesnow/Cyclauncher/releases/tag/v1.3.0) or install via [F-Droid](https://f-droid.org/packages/dev.msbs.cyclauncher/).
+> **Cyclauncher v1.4.0 (Build 32)** lets you reverse the Highlights swipe and improves widget handling on Android 17. [Download the signed APK](https://github.com/msbluesnow/Cyclauncher/releases/tag/v1.4.0) or [check the latest version on F-Droid](https://f-droid.org/packages/dev.msbs.cyclauncher/).
 
 ## 📽️ Demo Showcases
 
@@ -57,7 +57,7 @@ Cyclauncher is **not just yet another bicycle**. Built entirely with **Jetpack C
 - **Multi-Modal App Search**: Rapid app navigation via an ergonomic **Side Alphabet Grid** for instant one-handed scrubbing, an alternative **Rectangular Alphabet Wheel** (with inertia physics), a **Chromatic Color Search Palette** to filter apps by primary icon color (Red, Amber, Green, Blue, Purple, Rainbow, Monochrome), or instant **Text Search**.
 - **Tag Folder System & 2D Reordering**: Interactive tag folders with color accents, 2x2 live icon previews, proximity-aware popup menus, **2D drag-to-reorder** for both folder positions and apps within folders, and a sort dialog (by name / app count). Pin tag folders directly alongside favorite apps.
 - **Contextual & Pinned App Shortcuts**: Long-press any app for contextual dynamic and manifest shortcuts with inline pinning, Android 15+ Private Space pinned shortcut support, and themed `CONFIRM_PIN_SHORTCUT` handling for PWAs and direct chats — fully integrated across **Favorites**, **Tags**, **Search**, and JSON backups with shaped parent-app mini-badges.
-- **Highlights Screen & Widgets**: Dedicated home screen panel showing daily app installs and updates overview, with a full **Widgets section** — add, resize, reconfigure, and remove Android widgets via a custom picker with search, expandable accordions, live previews, and an untagged apps drawer.
+- **Highlights Screen & Widgets**: Choose the opening direction in **Settings → Main Screen → Reverse Highlights swipe**. Highlights shows daily installs and updates, untagged apps and your widgets. Search the widget picker, preview widgets and resize or reconfigure them on the panel.
 - **Private Space & Work Profiles**: Native multi-profile support (Personal, Work, Private Space) with biometric lock/unlock toggles, private app installer shortcuts, and memory-isolated caching.
 - **Character & Symbol Mapping**: Comprehensive custom mapping engine to bind any symbol, emoji (🤗, 🎮...), or international alphabet letter (Cyrillic, Arabic, German/Nordic, Romance) to specific search index buckets (`A`–`Z`, `#`) with instant presets.
 - **Multi-Language Support**: Complete localization for 7 languages (English, Spanish, German, Russian, Chinese Simplified, Hindi, and Japanese) with Android 13+ native per-app language selector integration (`LocaleUtils`).
@@ -151,6 +151,7 @@ A continuous, unified timeline of completed milestones and planned updates.
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.1.0 Dual Search Widgets &amp; Visual Polish</b> — Dual side-search widgets with drag split, swap, resize, and move controls, updated branding, and unified popup contrast.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.2.0 Stability, Direct Boot &amp; ART Performance</b> — Hardened Direct Boot, multi-profile &amp; widget lifecycles, dynamic wallpaper accent persistence, valid ART Baseline Profiles, and backup/icon-cache reliability.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>v1.3.0 App Shortcuts, Compact Menu, Contributors &amp; Holiday Edition</b> — Contextual &amp; pinned app shortcuts (including Android 15+ Private Space and <code>CONFIRM_PIN_SHORTCUT</code>), compact app action menu option, reorganized Settings &amp; in-app Contributors dialog, Direct Boot icon pack persistence, and the temporary seasonal Melting Snowflakes mini-game (through Jan 14).<br>
+<kbd>&nbsp;✓&nbsp;</kbd> <b>v1.4.0 Highlights Swipe &amp; Android 17 Widgets</b> — Reversible Highlights swipe, display-aware widgets, more reliable restores and profile updates, and less work when loading icons and drawing the alphabet wheel.<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>Tag Map</i> — Interactive tag map showing connections between applications and implementing quick tag-based navigation.<br>
 <kbd>&nbsp;&nbsp;&nbsp;</kbd> <i>3D Hex Search Grid</i> — Immersive 3D application navigation styled as a rotatable hexagonal prism.<br>
 

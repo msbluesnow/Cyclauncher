@@ -47,15 +47,15 @@
     <header>
       <hgroup>
         <h1>Cyclauncher <span class="badge">Privacy Policy</span></h1>
-        <p>Effective date: December 15, 2026 &nbsp;&middot;&nbsp; Version 1.3.0 (Build 31)</p>
+        <p>Effective date: December 28, 2026 &nbsp;&middot;&nbsp; Version 1.4.0 (Build 32)</p>
       </hgroup>
     </header>
 
     <div class="highlight-box">
       <p>
-        <strong>Short version:</strong> Cyclauncher collects no personal data whatsoever.
-        No accounts, no analytics, no tracking, no internet connection required.
-        Everything stays on your device.
+        <strong>Short version:</strong> Cyclauncher works offline without an account,
+        analytics or tracking. It stores settings locally. See section 4 for
+        Android backups and files you choose to export.
       </p>
     </div>
 
@@ -84,16 +84,15 @@
         <li>Usage statistics or analytics</li>
         <li>Crash reports sent to external servers</li>
         <li>Advertising identifiers</li>
-        <li>Any data sent to the developer or third parties</li>
       </ul>
-      <p>The App requires <strong>no internet permission</strong>. It cannot transmit any data even if it wanted to.</p>
+      <p>Cyclauncher does not request the <strong>INTERNET</strong> permission.</p>
     </article>
 
     <article>
       <h2>3. Android Permissions</h2>
       <p>
-        Cyclauncher requests only the permissions necessary to function as a home screen launcher.
-        All data accessed through these permissions is processed <em>locally on your device</em> and never leaves it.
+        Cyclauncher uses Android's launcher and package queries to show apps and
+        shortcuts. It requests the following Android permissions for launcher actions.
       </p>
       <div class="overflow-auto">
         <table>
@@ -101,14 +100,12 @@
             <tr>
               <th>Permission</th>
               <th>Purpose</th>
-              <th>Data leaves device?</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td><code>QUERY_ALL_PACKAGES</code></td><td>Display the list of installed apps</td><td>No</td></tr>
-            <tr><td><code>READ_EXTERNAL_STORAGE</code></td><td>Access wallpaper colors for theme adaptation</td><td>No</td></tr>
-            <tr><td><code>VIBRATE</code></td><td>Optional haptic feedback on interactions</td><td>No</td></tr>
-            <tr><td><code>SET_WALLPAPER</code></td><td>Allow setting wallpaper if supported</td><td>No</td></tr>
+            <tr><td><code>REQUEST_DELETE_PACKAGES</code></td><td>Open the system uninstall prompt when you choose to remove an app.</td></tr>
+            <tr><td><code>EXPAND_STATUS_BAR</code></td><td>Request the notification shade or quick settings panel.</td></tr>
+            <tr><td><code>ACCESS_HIDDEN_PROFILES</code></td><td>Show Private Space apps when Android grants access.</td></tr>
           </tbody>
         </table>
       </div>
@@ -118,10 +115,14 @@
       <h2>4. Local Data Storage</h2>
       <p>
         The App stores user preferences and configuration (such as favorites, tag folders,
-        character mappings, and theme settings) exclusively in
-        <strong>Android SharedPreferences</strong> on the local device.
-        This data is scoped to the App's private storage, is never backed up to any
-        external server, and is permanently deleted when the App is uninstalled.
+        character mappings, and theme settings) in private storage on your device.
+        Android backup is enabled for Cyclauncher. Depending on your device and
+        settings, Android may back up eligible app data or transfer it to a new device.
+      </p>
+      <p>
+        If you export a backup or an app list for tagging, you choose where the file
+        goes. It may include app names and your custom labels. Review it before sharing
+        it with another service. Uninstalling Cyclauncher does not remove exported files.
       </p>
     </article>
 
