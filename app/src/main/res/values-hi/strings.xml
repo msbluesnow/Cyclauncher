@@ -250,17 +250,13 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">आपका फोन आपका नहीं रहने वाला है</string>
-    <string name="kao_subtitle_dot">आपका फोन आपका नहीं रहने वाला है।</string>
-    <string name="kao_hide_days">शेष दिन छिपाएं</string>
-    <string name="kao_show_days">शेष दिन दिखाएं</string>
-    <string name="kao_days_left">दिन शेष</string>
-    <string name="kao_days_until_lockdown">लॉकडाउन तक दिन</string>
-    <string name="kao_banner_summary">2027 से शुरू होकर, Google ऐसे हर Android ऐप को ब्लॉक कर देगा जिसके डेवलपर ने Google के पास पंजीकरण नहीं कराया है और सरकारी पहचान पत्र जमा नहीं किया है।</string>
+    <string name="kao_subtitle">ऐप इंस्टॉल करने की अपनी स्वतंत्रता की रक्षा करें</string>
+    <string name="kao_subtitle_dot">ऐप इंस्टॉल करने की अपनी स्वतंत्रता की रक्षा करें।</string>
+    <string name="kao_banner_summary">Google 2027 में धीरे-धीरे Android डेवलपर सत्यापन को दुनिया भर में लागू कर रहा है, जिससे प्रमाणित डिवाइस पर असत्यापित डेवलपर के ऐप इंस्टॉल करने पर प्रतिबंध लगेंगे।</string>
     <string name="kao_learn_more">और जानें</string>
     <string name="kao_petition">याचिका ↗</string>
     <string name="kao_what_is_happening">क्या हो रहा है?</string>
-    <string name="kao_dialog_explanation">2027 से शुरू होकर, Google द्वारा भेजा गया एक साइलेंट अपडेट हर उस Android ऐप को ब्लॉक कर देगा जिसके डेवलपर ने Google के पास रजिस्ट्रेशन नहीं किया, शुल्क नहीं दिया और सरकारी आईडी नहीं दी।\n\nदुनिया भर में हर ऐप और हर डिवाइस, बिना किसी ऑप्ट-आउट के।</string>
+    <string name="kao_dialog_explanation">Google 2027 में धीरे-धीरे डेवलपर सत्यापन को दुनिया भर में लागू कर रहा है। प्रमाणित Android डिवाइस पर सामान्य रूप से ऐप इंस्टॉल करने के लिए डेवलपर का सत्यापन और ऐप का पंजीकरण ज़रूरी होगा, Google Play के बाहर भी।\n\nGoogle असत्यापित डेवलपर के ऐप इंस्टॉल करने के लिए एक उन्नत प्रक्रिया उपलब्ध कराता है, लेकिन उसमें अतिरिक्त चरण हैं। Keep Android Open सॉफ्टवेयर इंस्टॉल करने की स्वतंत्रता और डेवलपर की गोपनीयता का समर्थन करता है।</string>
     <string name="kao_feat_privacy_title">डेवलपर गोपनीयता</string>
     <string name="kao_feat_privacy_desc">व्यक्तिगत डेवलपर्स और स्वयंसेवकों को एक ही निगम को सरकारी आईडी सौंपने के लिए मजबूर नहीं किया जाना चाहिए।</string>
     <string name="kao_feat_sideload_title">साइडलोड करने का अधिकार</string>

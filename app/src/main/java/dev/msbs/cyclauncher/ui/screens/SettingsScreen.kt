@@ -126,7 +126,6 @@ fun SettingsScreen(
     val showTagsArea by viewModel.showTagsArea.collectAsState()
     val showHistoryArea by viewModel.showHistoryArea.collectAsState()
     val compactAppMenu by viewModel.compactAppMenu.collectAsState()
-    val showKeepAndroidOpenDays by viewModel.showKeepAndroidOpenDays.collectAsState()
     val isWpDark by viewModel.isWallpaperDark.collectAsState()
     val customCharMappings by viewModel.customCharMappings.collectAsState()
     val currentIsDefault by viewModel.isDefaultLauncherState.collectAsState()
@@ -459,8 +458,6 @@ fun SettingsScreen(
                 primaryTextColor = primaryTextColor,
                 popupTheme = popupTheme,
                 showShadows = showShadows,
-                showDaysCount = showKeepAndroidOpenDays,
-                onToggleShowDaysCount = { viewModel.setShowKeepAndroidOpenDays(!showKeepAndroidOpenDays) },
                 onLearnMoreClick = { showKeepAndroidOpenDialog = true },
                 onWebsiteClick = { viewModel.openKeepAndroidOpenPage() }
             )

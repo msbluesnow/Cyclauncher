@@ -249,17 +249,13 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">Tu teléfono está a punto de dejar de ser tuyo</string>
-    <string name="kao_subtitle_dot">Tu teléfono está a punto de dejar de ser tuyo.</string>
-    <string name="kao_hide_days">Ocultar días restantes</string>
-    <string name="kao_show_days">Mostrar días restantes</string>
-    <string name="kao_days_left">DÍAS RESTANTES</string>
-    <string name="kao_days_until_lockdown">DÍAS HASTA EL BLOQUEO</string>
-    <string name="kao_banner_summary">A partir de 2027, Google bloqueará cualquier app de Android cuyo desarrollador no se haya registrado con Google ni presentado su documento de identidad.</string>
+    <string name="kao_subtitle">Protege tu libertad para instalar aplicaciones</string>
+    <string name="kao_subtitle_dot">Protege tu libertad para instalar aplicaciones.</string>
+    <string name="kao_banner_summary">Google amplía gradualmente la verificación de desarrolladores de Android en todo el mundo durante 2027, restringiendo la instalación de aplicaciones de desarrolladores no verificados en dispositivos certificados.</string>
     <string name="kao_learn_more">Más Información</string>
     <string name="kao_petition">Petición ↗</string>
     <string name="kao_what_is_happening">¿Qué está pasando?</string>
-    <string name="kao_dialog_explanation">A partir de 2027, una actualización silenciosa de Google bloqueará cualquier aplicación de Android cuyo desarrollador no se haya registrado con Google, pagado una cuota y entregado su documento de identidad.\n\nCada app y cada dispositivo, en todo el mundo, sin excepción.</string>
+    <string name="kao_dialog_explanation">Google amplía gradualmente la verificación de desarrolladores en todo el mundo durante 2027. Para instalar aplicaciones de forma habitual en dispositivos Android certificados, el desarrollador deberá estar verificado y la aplicación registrada, incluso fuera de Google Play.\n\nGoogle ofrece un procedimiento avanzado para instalar aplicaciones de desarrolladores no verificados, pero exige pasos adicionales. Keep Android Open defiende la libertad de instalar software y la privacidad de los desarrolladores.</string>
     <string name="kao_feat_privacy_title">Privacidad del Desarrollador</string>
     <string name="kao_feat_privacy_desc">Los desarrolladores independientes y voluntarios no deben ser forzados a entregar sus documentos de identidad a una sola corporación.</string>
     <string name="kao_feat_sideload_title">Derecho a la Instalación Externa</string>

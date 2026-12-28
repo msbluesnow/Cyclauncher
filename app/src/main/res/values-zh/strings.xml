@@ -249,17 +249,13 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">你的手机即将不再真正属于你</string>
-    <string name="kao_subtitle_dot">你的手机即将不再真正属于你。</string>
-    <string name="kao_hide_days">隐藏剩余天数</string>
-    <string name="kao_show_days">显示剩余天数</string>
-    <string name="kao_days_left">剩余天数</string>
-    <string name="kao_days_until_lockdown">距离封锁还剩</string>
-    <string name="kao_banner_summary">自 2027 年起，Google 将阻止未向其登记并提交政府身份证件的开发者开发的任何 Android 应用。</string>
+    <string name="kao_subtitle">捍卫自由安装应用的权利</string>
+    <string name="kao_subtitle_dot">捍卫自由安装应用的权利。</string>
+    <string name="kao_banner_summary">Google 将于 2027 年在全球逐步推广 Android 开发者验证，限制在认证设备上安装未经验证的开发者所提供的应用。</string>
     <string name="kao_learn_more">了解更多</string>
     <string name="kao_petition">联名请愿 ↗</string>
     <string name="kao_what_is_happening">正在发生什么？</string>
-    <string name="kao_dialog_explanation">自 2027 年起，Google 推送的静默更新将阻止任何开发者未在 Google 注册、未缴费且未提交政府身份证件的 Android 应用。\n\n全球范围内的每款应用和每台设备都将受到影响，且无法退出。</string>
+    <string name="kao_dialog_explanation">Google 将于 2027 年在全球逐步推广开发者验证。在认证的 Android 设备上，通过常规方式安装应用将要求开发者通过验证且应用完成登记，即使应用来自 Google Play 之外。\n\nGoogle 提供了安装未经验证的开发者所提供应用的高级流程，但需要额外操作。Keep Android Open 倡导软件安装自由和开发者隐私保护。</string>
     <string name="kao_feat_privacy_title">开发者隐私</string>
     <string name="kao_feat_privacy_desc">独立开发者与志愿者不应被迫将个人身份证件提交给单一商业巨头。</string>
     <string name="kao_feat_sideload_title">自由侧载权</string>

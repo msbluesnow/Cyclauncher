@@ -249,17 +249,13 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">Your phone is about to stop being yours</string>
-    <string name="kao_subtitle_dot">Your phone is about to stop being yours.</string>
-    <string name="kao_hide_days">Hide days remaining</string>
-    <string name="kao_show_days">Show days remaining</string>
-    <string name="kao_days_left">DAYS LEFT</string>
-    <string name="kao_days_until_lockdown">DAYS UNTIL LOCKDOWN</string>
-    <string name="kao_banner_summary">Starting in 2027, Google will block every Android app whose developer hasn\'t registered with Google and submitted government ID.</string>
+    <string name="kao_subtitle">Protect your freedom to install apps</string>
+    <string name="kao_subtitle_dot">Protect your freedom to install apps.</string>
+    <string name="kao_banner_summary">Google is gradually expanding Android developer verification worldwide in 2027, restricting installation of apps from unverified developers on certified devices.</string>
     <string name="kao_learn_more">Learn More</string>
     <string name="kao_petition">Petition ↗</string>
     <string name="kao_what_is_happening">What is happening?</string>
-    <string name="kao_dialog_explanation">Starting in 2027, a silent update pushed by Google will block every Android app whose developer hasn\'t registered with Google, paid their fee, and handed over government ID.\n\nEvery app and every device, worldwide, with no opt-out.</string>
+    <string name="kao_dialog_explanation">Google is gradually expanding developer verification worldwide in 2027. On certified Android devices, ordinary app installation will require the developer to be verified and the app to be registered, even outside Google Play.\n\nGoogle provides an advanced flow to install apps from unverified developers, but it adds extra steps. Keep Android Open advocates for users\' freedom to install software and for developers\' privacy.</string>
     <string name="kao_feat_privacy_title">Developer Privacy</string>
     <string name="kao_feat_privacy_desc">Individual developers and volunteers should not be forced to hand over government IDs to a single corporation.</string>
     <string name="kao_feat_sideload_title">Right to Sideload</string>

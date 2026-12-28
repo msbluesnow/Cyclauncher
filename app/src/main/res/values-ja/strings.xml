@@ -250,17 +250,13 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">あなたのスマホが、あなたの物でなくなる前に</string>
-    <string name="kao_subtitle_dot">あなたのスマホが、あなたの物でなくなろうとしています。</string>
-    <string name="kao_hide_days">残り日数を非表示</string>
-    <string name="kao_show_days">残り日数を表示</string>
-    <string name="kao_days_left">残り日数</string>
-    <string name="kao_days_until_lockdown">ロックダウンまでの日数</string>
-    <string name="kao_banner_summary">2027年以降、Googleに登録せず身分証明書を提出していない開発者のAndroidアプリは、すべてGoogleによってブロックされます。</string>
+    <string name="kao_subtitle">アプリを自由にインストールする権利を守ろう</string>
+    <string name="kao_subtitle_dot">アプリを自由にインストールする権利を守ろう。</string>
+    <string name="kao_banner_summary">Googleは2027年にAndroid開発者の本人確認を世界各地へ段階的に拡大し、認定端末で未確認の開発者によるアプリのインストールを制限します。</string>
     <string name="kao_learn_more">詳細を見る</string>
     <string name="kao_petition">署名運動 ↗</string>
     <string name="kao_what_is_happening">何が起きているのか？</string>
-    <string name="kao_dialog_explanation">2027年以降、Googleのサイレントアップデートにより、Googleに登録し手数料を支払い身分証明書を提出していない開発者のAndroidアプリはすべてブロックされます。\n\nオプトアウト手段はなく、世界中のすべてのアプリおよび端末が対象です。</string>
+    <string name="kao_dialog_explanation">Googleは2027年に開発者の本人確認を世界各地へ段階的に拡大します。認定Android端末で通常の方法によりアプリをインストールするには、Google Play以外でも開発者の本人確認とアプリの登録が必要になります。\n\nGoogleは未確認の開発者によるアプリをインストールするための高度な手順も用意していますが、追加の操作が必要です。Keep Android Openは、ソフトウェアを自由にインストールする権利と開発者のプライバシーを守る取り組みです。</string>
     <string name="kao_feat_privacy_title">開発者のプライバシー</string>
     <string name="kao_feat_privacy_desc">個人開発者やボランティアが、単一の企業に身分証明書を提出することを強制されるべきではありません。</string>
     <string name="kao_feat_sideload_title">サイドロードの権利</string>

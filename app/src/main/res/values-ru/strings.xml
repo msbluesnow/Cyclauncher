@@ -247,17 +247,13 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">Ваш телефон скоро перестанет быть вашим</string>
-    <string name="kao_subtitle_dot">Ваш телефон скоро перестанет быть вашим.</string>
-    <string name="kao_hide_days">Скрыть оставшиеся дни</string>
-    <string name="kao_show_days">Показать оставшиеся дни</string>
-    <string name="kao_days_left">ДНЕЙ ОСТАЛОСЬ</string>
-    <string name="kao_days_until_lockdown">ДНЕЙ ДО БЛОКИРОВКИ</string>
-    <string name="kao_banner_summary">С 2027 года Google заблокирует установку приложений разработчиков, не предоставивших паспортные данные и не прошедших верификацию.</string>
+    <string name="kao_subtitle">Защитите свободу установки приложений</string>
+    <string name="kao_subtitle_dot">Защитите свободу установки приложений.</string>
+    <string name="kao_banner_summary">В 2027 году Google поэтапно распространяет проверку разработчиков Android по всему миру, ограничивая установку приложений непроверенных разработчиков на сертифицированных устройствах.</string>
     <string name="kao_learn_more">Подробнее</string>
     <string name="kao_petition">Петиция ↗</string>
     <string name="kao_what_is_happening">Что происходит?</string>
-    <string name="kao_dialog_explanation">С 2027 года тихое обновление от Google заблокирует любое Android-приложение, чей разработчик не зарегистрировался в Google, не оплатил сбор и не предоставил паспортные данные.\n\nДля всех приложений и устройств по всему миру, без возможности отказа.</string>
+    <string name="kao_dialog_explanation">В 2027 году Google поэтапно распространяет обязательную проверку разработчиков по всему миру. На сертифицированных устройствах Android для обычной установки приложений потребуется верификация разработчика и регистрация приложения, даже вне Google Play.\n\nGoogle предусмотрела расширенный способ установки приложений непроверенных разработчиков, но он требует дополнительных действий. Keep Android Open выступает за свободу установки программ и конфиденциальность разработчиков.</string>
     <string name="kao_feat_privacy_title">Конфиденциальность разработчиков</string>
     <string name="kao_feat_privacy_desc">Независимые разработчики не должны принудительно раскрывать паспортные данные коммерческой корпорации.</string>
     <string name="kao_feat_sideload_title">Право на сайдлоад</string>

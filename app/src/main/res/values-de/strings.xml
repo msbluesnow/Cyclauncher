@@ -249,17 +249,13 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">Dein Smartphone gehört dir bald nicht mehr</string>
-    <string name="kao_subtitle_dot">Dein Smartphone gehört dir bald nicht mehr.</string>
-    <string name="kao_hide_days">Verbleibende Tage ausblenden</string>
-    <string name="kao_show_days">Verbleibende Tage anzeigen</string>
-    <string name="kao_days_left">VERBLEIBENDE TAGE</string>
-    <string name="kao_days_until_lockdown">TAGE BIS ZUR SPERRUNG</string>
-    <string name="kao_banner_summary">Ab 2027 wird Google jede Android-App blockieren, deren Entwickler nicht bei Google registriert ist und keinen Ausweis eingereicht hat.</string>
+    <string name="kao_subtitle">Schütze deine Freiheit, Apps zu installieren</string>
+    <string name="kao_subtitle_dot">Schütze deine Freiheit, Apps zu installieren.</string>
+    <string name="kao_banner_summary">Google weitet die Android-Entwicklerverifizierung 2027 schrittweise weltweit aus und schränkt die Installation von Apps nicht verifizierter Entwickler auf zertifizierten Geräten ein.</string>
     <string name="kao_learn_more">Mehr Erfahren</string>
     <string name="kao_petition">Petition ↗</string>
     <string name="kao_what_is_happening">Was passiert hier?</string>
-    <string name="kao_dialog_explanation">Ab 2027 wird ein stilles Google-Update jede Android-App blockieren, deren Entwickler sich nicht registriert, Gebühren bezahlt und seinen Ausweis vorgelegt hat.\n\nJede App und jedes Gerät weltweit, ohne Ausnahmeregelung.</string>
+    <string name="kao_dialog_explanation">Google weitet die Entwicklerverifizierung 2027 schrittweise weltweit aus. Für die reguläre App-Installation auf zertifizierten Android-Geräten müssen Entwickler verifiziert und Apps registriert sein, auch außerhalb von Google Play.\n\nGoogle bietet einen erweiterten Installationsweg für Apps nicht verifizierter Entwickler an, der jedoch zusätzliche Schritte erfordert. Keep Android Open setzt sich für die Freiheit bei der Softwareinstallation und den Datenschutz von Entwicklern ein.</string>
     <string name="kao_feat_privacy_title">Entwickler-Datenschutz</string>
     <string name="kao_feat_privacy_desc">Unabhängige Entwickler und Ehrenamtliche sollten nicht gezwungen werden, Ausweisdokumente an einen Konzern zu übergeben.</string>
     <string name="kao_feat_sideload_title">Recht auf Sideloading</string>
