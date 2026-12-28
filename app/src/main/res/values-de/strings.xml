@@ -249,25 +249,19 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">Dein Smartphone gehört dir bald nicht mehr</string>
-    <string name="kao_subtitle_dot">Dein Smartphone gehört dir bald nicht mehr.</string>
-    <string name="kao_hide_days">Verbleibende Tage ausblenden</string>
-    <string name="kao_show_days">Verbleibende Tage anzeigen</string>
-    <string name="kao_days_left">VERBLEIBENDE TAGE</string>
-    <string name="kao_days_until_lockdown">TAGE BIS ZUR SPERRUNG</string>
-    <string name="kao_banner_summary">Ab 2027 wird Google jede Android-App blockieren, deren Entwickler nicht bei Google registriert ist und keinen Ausweis eingereicht hat.</string>
+    <string name="kao_subtitle">Freie App-Wahl</string>
+    <string name="kao_banner_summary">Google führt schrittweise die Entwicklerverifizierung ein. Für die Installation und Aktualisierung von Apps nicht verifizierter Entwickler können zusätzliche Schritte nötig sein.</string>
     <string name="kao_learn_more">Mehr Erfahren</string>
-    <string name="kao_petition">Petition ↗</string>
+    <string name="kao_website">Zur Kampagne</string>
     <string name="kao_what_is_happening">Was passiert hier?</string>
-    <string name="kao_dialog_explanation">Ab 2027 wird ein stilles Google-Update jede Android-App blockieren, deren Entwickler sich nicht registriert, Gebühren bezahlt und seinen Ausweis vorgelegt hat.\n\nJede App und jedes Gerät weltweit, ohne Ausnahmeregelung.</string>
+    <string name="kao_dialog_explanation">Im September 2026 begann Google in Brasilien, Indonesien, Singapur und Thailand, Apps aus ausgewählten Stores auf zertifizierten Android-Geräten zu prüfen. Google hat angekündigt, die Prüfungen 2027 weltweit auszuweiten.\n\nAndroid bietet eine erweiterte Option für die Installation von Apps nicht verifizierter Entwickler. Bei der ersten Aktivierung gilt eine Wartezeit von 24 Stunden.</string>
     <string name="kao_feat_privacy_title">Entwickler-Datenschutz</string>
     <string name="kao_feat_privacy_desc">Unabhängige Entwickler und Ehrenamtliche sollten nicht gezwungen werden, Ausweisdokumente an einen Konzern zu übergeben.</string>
     <string name="kao_feat_sideload_title">Recht auf Sideloading</string>
     <string name="kao_feat_sideload_desc">Du hast dein Smartphone gekauft. Du solltest die Freiheit haben, Software deiner Wahl auszuführen und F-Droid frei zu nutzen.</string>
     <string name="kao_feat_foss_title">FOSS &amp; Forks</string>
-    <string name="kao_feat_foss_desc">Freiwillige Projekte und Forks werden lahmgelegt, wenn jede angepasste Version eine Registrierung und Ausweisprüfung erfordert.</string>
+    <string name="kao_feat_foss_desc">Eine Registrierungspflicht kann es Freiwilligen erschweren, eigene Versionen von Open-Source-Apps zu verbreiten.</string>
     <string name="kao_alternatives">Freie und Google-freie Alternativen: LineageOS, GrapheneOS, /e/OS, CalyxOS.</string>
-    <string name="kao_take_action">Aktiv Werden ↗</string>
 
     <!-- Auto Tags Screen -->
     <string name="auto_tags_title">TAGS</string>

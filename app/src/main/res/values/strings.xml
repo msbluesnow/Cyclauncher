@@ -249,25 +249,19 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">Your phone is about to stop being yours</string>
-    <string name="kao_subtitle_dot">Your phone is about to stop being yours.</string>
-    <string name="kao_hide_days">Hide days remaining</string>
-    <string name="kao_show_days">Show days remaining</string>
-    <string name="kao_days_left">DAYS LEFT</string>
-    <string name="kao_days_until_lockdown">DAYS UNTIL LOCKDOWN</string>
-    <string name="kao_banner_summary">Starting in 2027, Google will block every Android app whose developer hasn\'t registered with Google and submitted government ID.</string>
+    <string name="kao_subtitle">Freedom to choose your apps</string>
+    <string name="kao_banner_summary">Google is rolling out developer verification in stages. Installing or updating apps from unverified developers may take extra steps.</string>
     <string name="kao_learn_more">Learn More</string>
-    <string name="kao_petition">Petition ↗</string>
+    <string name="kao_website">Campaign site</string>
     <string name="kao_what_is_happening">What is happening?</string>
-    <string name="kao_dialog_explanation">Starting in 2027, a silent update pushed by Google will block every Android app whose developer hasn\'t registered with Google, paid their fee, and handed over government ID.\n\nEvery app and every device, worldwide, with no opt-out.</string>
+    <string name="kao_dialog_explanation">In September 2026, Google began checking apps from select stores on certified Android devices in Brazil, Indonesia, Singapore and Thailand. Google announced plans to expand these checks worldwide in 2027.\n\nAndroid offers an advanced option for installing apps from unverified developers. The initial setup requires a 24-hour wait.</string>
     <string name="kao_feat_privacy_title">Developer Privacy</string>
     <string name="kao_feat_privacy_desc">Individual developers and volunteers should not be forced to hand over government IDs to a single corporation.</string>
     <string name="kao_feat_sideload_title">Right to Sideload</string>
     <string name="kao_feat_sideload_desc">You bought your phone. You should have the freedom to run the software of your choice and use F-Droid freely.</string>
     <string name="kao_feat_foss_title">FOSS &amp; Forks</string>
-    <string name="kao_feat_foss_desc">Volunteers and forks will be crippled if every customized version requires corporate registration and ID verification.</string>
+    <string name="kao_feat_foss_desc">Registration requirements can make it harder for volunteers to share modified versions of open source apps.</string>
     <string name="kao_alternatives">Free &amp; de-Googled alternatives: LineageOS, GrapheneOS, /e/OS, CalyxOS.</string>
-    <string name="kao_take_action">Take Action ↗</string>
 
     <!-- Auto Tags Screen -->
     <string name="auto_tags_title">TAGS</string>

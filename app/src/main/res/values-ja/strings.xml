@@ -250,25 +250,19 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">あなたのスマホが、あなたの物でなくなる前に</string>
-    <string name="kao_subtitle_dot">あなたのスマホが、あなたの物でなくなろうとしています。</string>
-    <string name="kao_hide_days">残り日数を非表示</string>
-    <string name="kao_show_days">残り日数を表示</string>
-    <string name="kao_days_left">残り日数</string>
-    <string name="kao_days_until_lockdown">ロックダウンまでの日数</string>
-    <string name="kao_banner_summary">2027年以降、Googleに登録せず身分証明書を提出していない開発者のAndroidアプリは、すべてGoogleによってブロックされます。</string>
+    <string name="kao_subtitle">アプリを自由に選ぶ権利</string>
+    <string name="kao_banner_summary">Google は開発者の本人確認を段階的に導入しています。本人確認を済ませていない開発者のアプリをインストールまたは更新する際に、追加の手順が必要になる場合があります。</string>
     <string name="kao_learn_more">詳細を見る</string>
-    <string name="kao_petition">署名運動 ↗</string>
+    <string name="kao_website">公式サイト</string>
     <string name="kao_what_is_happening">何が起きているのか？</string>
-    <string name="kao_dialog_explanation">2027年以降、Googleのサイレントアップデートにより、Googleに登録し手数料を支払い身分証明書を提出していない開発者のAndroidアプリはすべてブロックされます。\n\nオプトアウト手段はなく、世界中のすべてのアプリおよび端末が対象です。</string>
+    <string name="kao_dialog_explanation">2026年9月、Google はブラジル、インドネシア、シンガポール、タイの認定 Android 端末で、一部のストアから入手したアプリの確認を開始しました。2027年には対象を世界中に広げる計画を発表しています。\n\nAndroid には、本人確認を済ませていない開発者のアプリもインストールできる詳細設定があります。初めて有効にする際は24時間待つ必要があります。</string>
     <string name="kao_feat_privacy_title">開発者のプライバシー</string>
     <string name="kao_feat_privacy_desc">個人開発者やボランティアが、単一の企業に身分証明書を提出することを強制されるべきではありません。</string>
     <string name="kao_feat_sideload_title">サイドロードの権利</string>
     <string name="kao_feat_sideload_desc">購入した端末で好きなソフトウェアを実行し、F-Droidを自由に利用する権利があります。</string>
     <string name="kao_feat_foss_title">FOSSとフォーク</string>
-    <string name="kao_feat_foss_desc">カスタマイズされたすべてのバージョンに企業の登録と身分証明が必要になれば、ボランティアやフォーク開発は大きな打撃を受けます。</string>
+    <string name="kao_feat_foss_desc">登録が義務付けられると、ボランティアがオープンソースアプリの改変版を配布しにくくなる可能性があります。</string>
     <string name="kao_alternatives">無料の脱Googleの選択肢：LineageOS、GrapheneOS、/e/OS、CalyxOS。</string>
-    <string name="kao_take_action">行動を起こす ↗</string>
 
     <!-- Auto Tags Screen -->
     <string name="auto_tags_title">タグ</string>

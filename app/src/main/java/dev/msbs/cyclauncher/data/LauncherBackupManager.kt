@@ -41,6 +41,7 @@ class LauncherBackupManager(
             "app_last_update_times", "recently_updated_apps", "prefs_migrated_to_de",
             "profile_key_migration_v1_done",
             "is_default_launcher",
+            "show_keep_android_open_days", // Retired countdown preference in older backups.
             "highlight_widgets", "highlight_widgets_v2",
             "search_widget_left_id", "search_widget_right_id",
             "side_search_widget_top_id", "side_search_widget_bottom_id", "side_search_widget_id",
@@ -505,7 +506,6 @@ class LauncherBackupManager(
         if (!settingsObj.has("show_tags_area")) settingsObj.put("show_tags_area", "true")
         if (!settingsObj.has("show_history_area")) settingsObj.put("show_history_area", "true")
         if (!settingsObj.has("compact_app_menu")) settingsObj.put("compact_app_menu", "false")
-        if (!settingsObj.has("show_keep_android_open_days")) settingsObj.put("show_keep_android_open_days", "true")
         if (!settingsObj.has("screen_scrim_alpha")) settingsObj.put("screen_scrim_alpha", "0.0")
         if (!settingsObj.has("capsule_alpha")) settingsObj.put("capsule_alpha", "0.0")
         if (!settingsObj.has("popup_alpha")) settingsObj.put("popup_alpha", "0.81")
