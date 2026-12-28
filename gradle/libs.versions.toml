@@ -5,7 +5,6 @@ coreKtx = "1.19.0"
 composeBom = "2026.09.00"
 activityCompose = "1.13.0"
 coil = "3.6.3"
-freeDroidWarn = "V1.13"
 profileinstaller = "1.4.1"
 
 [libraries]
@@ -18,7 +17,6 @@ androidx-material3 = { group = "androidx.compose.material3", name = "material3" 
 androidx-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
-freedroidwarn = { group = "com.github.woheller69", name = "FreeDroidWarn", version.ref = "freeDroidWarn" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

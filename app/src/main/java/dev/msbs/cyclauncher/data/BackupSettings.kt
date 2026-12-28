@@ -38,7 +38,7 @@ internal object BackupSettings {
                 "screen_scrim_is_dark", "capsule_is_dark", "show_shadows", "hide_status_bar",
                 "show_search_widgets", "show_search_history", "animations_enabled", "marquee_enabled",
                 "haptic_feedback_enabled", "monochrome_history", "monochrome_tags", "show_tags_area",
-                "show_history_area", "compact_app_menu", "show_keep_android_open_days" ->
+                "show_history_area", "compact_app_menu" ->
                     raw as? Boolean ?: text?.lowercase()?.toBooleanStrictOrNull()
 
                 "screen_scrim_alpha", "capsule_alpha", "popup_alpha", "side_alphabet_button_y_ratio",

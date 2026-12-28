@@ -251,25 +251,20 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">你的手机即将不再真正属于你</string>
-    <string name="kao_subtitle_dot">你的手机即将不再真正属于你。</string>
-    <string name="kao_hide_days">隐藏剩余天数</string>
-    <string name="kao_show_days">显示剩余天数</string>
-    <string name="kao_days_left">剩余天数</string>
-    <string name="kao_days_until_lockdown">距离封锁还剩</string>
-    <string name="kao_banner_summary">自 2027 年起，Google 将阻止未向其登记并提交政府身份证件的开发者开发的任何 Android 应用。</string>
+    <string name="kao_subtitle">自由选择应用</string>
+    <string name="kao_banner_summary">Google 正在分阶段推行开发者身份验证。安装或更新未通过身份验证的开发者提供的应用时，可能需要额外操作。</string>
     <string name="kao_learn_more">了解更多</string>
-    <string name="kao_petition">联名请愿 ↗</string>
+    <string name="kao_solutions">解决方案</string>
+    <string name="kao_website">倡议网站</string>
     <string name="kao_what_is_happening">正在发生什么？</string>
-    <string name="kao_dialog_explanation">自 2027 年起，Google 推送的静默更新将阻止任何开发者未在 Google 注册、未缴费且未提交政府身份证件的 Android 应用。\n\n全球范围内的每款应用和每台设备都将受到影响，且无法退出。</string>
+    <string name="kao_dialog_explanation">2026 年 9 月，Google 开始在巴西、印度尼西亚、新加坡和泰国的认证 Android 设备上检查来自部分应用商店的应用。Google 已宣布计划于 2027 年将检查范围扩大到全球。\n\nAndroid 提供了高级选项，允许安装未通过身份验证的开发者提供的应用。首次启用该选项需要等待 24 小时。</string>
     <string name="kao_feat_privacy_title">开发者隐私</string>
     <string name="kao_feat_privacy_desc">独立开发者与志愿者不应被迫将个人身份证件提交给单一商业巨头。</string>
     <string name="kao_feat_sideload_title">自由侧载权</string>
     <string name="kao_feat_sideload_desc">你购买了手机。你应当拥有自由运行所选软件并自由使用 F-Droid 的权利。</string>
     <string name="kao_feat_foss_title">开源软件与分叉</string>
-    <string name="kao_feat_foss_desc">如果每个定制分支都需要商业公司认证与身份验证，开源志愿者项目与分叉将被扼杀。</string>
+    <string name="kao_feat_foss_desc">强制注册可能会让志愿者更难分发自己修改的开源应用版本。</string>
     <string name="kao_alternatives">自由且去 Google 化的替代系统：LineageOS、GrapheneOS、/e/OS、CalyxOS。</string>
-    <string name="kao_take_action">参与行动 ↗</string>
 
     <!-- Auto Tags Screen -->
     <string name="auto_tags_title">标签</string>

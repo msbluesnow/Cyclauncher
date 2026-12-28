@@ -251,25 +251,20 @@
 
     <!-- Keep Android Open Banner & Dialog -->
     <string name="kao_title">Keep Android Open</string>
-    <string name="kao_subtitle">Tu teléfono está a punto de dejar de ser tuyo</string>
-    <string name="kao_subtitle_dot">Tu teléfono está a punto de dejar de ser tuyo.</string>
-    <string name="kao_hide_days">Ocultar días restantes</string>
-    <string name="kao_show_days">Mostrar días restantes</string>
-    <string name="kao_days_left">DÍAS RESTANTES</string>
-    <string name="kao_days_until_lockdown">DÍAS HASTA EL BLOQUEO</string>
-    <string name="kao_banner_summary">A partir de 2027, Google bloqueará cualquier app de Android cuyo desarrollador no se haya registrado con Google ni presentado su documento de identidad.</string>
+    <string name="kao_subtitle">Libertad para elegir tus apps</string>
+    <string name="kao_banner_summary">Google está introduciendo la verificación de desarrolladores por etapas. Instalar o actualizar apps de desarrolladores sin verificar puede requerir pasos adicionales.</string>
     <string name="kao_learn_more">Más Información</string>
-    <string name="kao_petition">Petición ↗</string>
+    <string name="kao_solutions">Soluciones</string>
+    <string name="kao_website">Ver campaña</string>
     <string name="kao_what_is_happening">¿Qué está pasando?</string>
-    <string name="kao_dialog_explanation">A partir de 2027, una actualización silenciosa de Google bloqueará cualquier aplicación de Android cuyo desarrollador no se haya registrado con Google, pagado una cuota y entregado su documento de identidad.\n\nCada app y cada dispositivo, en todo el mundo, sin excepción.</string>
+    <string name="kao_dialog_explanation">En septiembre de 2026, Google empezó a comprobar las apps de algunas tiendas en dispositivos Android certificados en Brasil, Indonesia, Singapur y Tailandia. Google anunció que planea ampliar estos controles a todo el mundo en 2027.\n\nAndroid ofrece una opción avanzada para instalar apps de desarrolladores sin verificar. Para activarla por primera vez hay que esperar 24 horas.</string>
     <string name="kao_feat_privacy_title">Privacidad del Desarrollador</string>
     <string name="kao_feat_privacy_desc">Los desarrolladores independientes y voluntarios no deben ser forzados a entregar sus documentos de identidad a una sola corporación.</string>
     <string name="kao_feat_sideload_title">Derecho a la Instalación Externa</string>
     <string name="kao_feat_sideload_desc">Compraste tu teléfono. Deberías tener la libertad de ejecutar el software que elijas y usar F-Droid libremente.</string>
     <string name="kao_feat_foss_title">Software Libre y Bifurcaciones</string>
-    <string name="kao_feat_foss_desc">Los voluntarios y las versiones derivadas se verán seriamente perjudicados si cada versión personalizada requiere registro corporativo y verificación de identidad.</string>
+    <string name="kao_feat_foss_desc">El registro obligatorio puede dificultar que los voluntarios distribuyan sus propias versiones de apps de código abierto.</string>
     <string name="kao_alternatives">Alternativas libres y sin Google: LineageOS, GrapheneOS, /e/OS, CalyxOS.</string>
-    <string name="kao_take_action">Toma Acción ↗</string>
 
     <!-- Auto Tags Screen -->
     <string name="auto_tags_title">ETIQUETAS</string>

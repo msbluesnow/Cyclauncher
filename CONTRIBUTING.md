@@ -82,7 +82,7 @@ app/src/main/java/dev/msbs/cyclauncher/
 │   │   ├── ScreenScrim.kt               # Optional black or white layer over the wallpaper
 │   │   ├── ContributorsDialog.kt        # In-app contributors showcase modal
 │   │   ├── CustomWidgetPickerSheet.kt   # Bottom sheet widget picker with search, accordions, and live previews
-│   │   ├── KeepAndroidOpenBanner.kt     # Keep Android Open countdown banner & FreeDroidWarn integration
+│   │   ├── KeepAndroidOpenBanner.kt     # Keep Android Open banner and information dialog
 │   │   ├── RectangularAlphabetWheel.kt  # Custom Canvas-rendered wheel with deceleration physics
 │   │   ├── SideAlphabetSearchLayout.kt  # Side index strip for rapid thumb-scrubbing app retrieval
 │   │   ├── TagComponents.kt             # Components for tag folders, chips, and selection dialogs

@@ -59,6 +59,7 @@ fun main() {
 
     val ignoredSettings = mapOf(
         "unknown_preference" to "true",
+        "show_keep_android_open_days" to "false",
         "side_search_widget_top_id" to 42,
         "prefs_migrated_to_de" to true
     )

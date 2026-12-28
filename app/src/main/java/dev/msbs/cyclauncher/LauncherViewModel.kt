@@ -332,9 +332,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _compactAppMenu = MutableStateFlow(false)
     val compactAppMenu: StateFlow<Boolean> = _compactAppMenu
 
-    private val _showKeepAndroidOpenDays = MutableStateFlow(true)
-    val showKeepAndroidOpenDays: StateFlow<Boolean> = _showKeepAndroidOpenDays
-
     private val _isWallpaperDark = MutableStateFlow(
         (safeContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     )
@@ -2409,7 +2406,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _showTagsArea.value = prefs.safeGetBoolean("show_tags_area", true)
         _showHistoryArea.value = prefs.safeGetBoolean("show_history_area", true)
         _compactAppMenu.value = prefs.safeGetBoolean("compact_app_menu", false)
-        _showKeepAndroidOpenDays.value = prefs.safeGetBoolean("show_keep_android_open_days", true)
         if (prefs.safeGetBoolean("is_tutorial_completed", false)) {
             _showTutorial.value = false
         }
@@ -2643,11 +2639,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setMonochromeTags(enabled: Boolean) {
         _monochromeTags.value = enabled
         editPrefs { putBoolean("monochrome_tags", enabled) }
-    }
-
-    fun setShowKeepAndroidOpenDays(show: Boolean) {
-        _showKeepAndroidOpenDays.value = show
-        editPrefs { putBoolean("show_keep_android_open_days", show) }
     }
 
     fun setAccentColor(color: AccentColor) {
@@ -3142,6 +3133,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openGitHubPage() = openUrl("https://github.com/msbluesnow/Cyclauncher")
     fun openDiscordPage() = openUrl("https://discord.gg/Zw4EBe92Qn")
     fun openKeepAndroidOpenPage() = openUrl("https://keepandroidopen.org/")
+    fun openFreeDroidWarnSolutions() = openUrl("https://github.com/woheller69/FreeDroidWarn?tab=readme-ov-file#solutions")
 
     fun openGitHubProfile(username: String) {
         val clean = username.trim().removePrefix("@")
