@@ -3,6 +3,7 @@
 Thank you for your interest in contributing to **Cyclauncher**! We welcome bug fixes, performance optimizations, feature additions, and documentation improvements.
 
 This guide covers project setup, architecture and pull requests. For changes to screens, menus, gestures or settings, start with the [Design Guidelines](#design-guidelines).
+Maintainers can follow the [release guide](RELEASE.md). The [agent instructions](AGENTS.md) cover local integration and project skills.
 
 > [!NOTE]
 > **v1.3.0 Latest Release**: Cyclauncher is now at **v1.3.0 / Build 31**. Contributions focusing on **bug fixes, crash resolutions, stability, performance polish, accessibility, and translations** remain actively encouraged and prioritized.
@@ -11,9 +12,9 @@ This guide covers project setup, architecture and pull requests. For changes to 
 
 ## 🛠️ Prerequisites & Setup
 
-1. **JDK 17 or higher** (JDK 17/21 or Android Studio JBR).
+1. **JDK 21** for the Gradle daemon (see `gradle/gradle-daemon-jvm.properties`).
 2. **Android Studio (Meerkat/Ladybug or newer)** or **VS Code**.
-3. **Android SDK 36** with Build Tools installed (minimum SDK: 24 / Android 7.0).
+3. **Android SDK 37** with Build Tools installed (minimum SDK: 24 / Android 7.0).
 
 ### Build & Run locally
 

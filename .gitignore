@@ -30,8 +30,18 @@ Thumbs.db
 # F-Droid status script state
 scripts/fdroid_state.json
 
-# AI Agent Local Customizations & Skills
+# Track the shared playbooks only. Keep personal agent configuration local.
 .agents/
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/development/
+!/.agents/skills/design/
+!/.agents/skills/testing/
+!/.agents/skills/release/
+/.agents/skills/*/*
+!/.agents/skills/*/SKILL.md
 
 # Custom local automation & environment scripts
 scripts/adb-*.ps1

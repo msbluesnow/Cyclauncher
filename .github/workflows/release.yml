@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag to release (leave empty to use current commit)'
-        required: false
-        default: ''
+        description: 'Existing release tag (e.g. v1.3.0)'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -17,6 +17,8 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag_name || github.ref_name }}
 
     steps:
       - name: Checkout repository
@@ -24,13 +26,19 @@ jobs:
         with:
           # Full history is required for AGP to embed correct version-control-info and tags
           fetch-depth: 0
-          ref: ${{ github.event.inputs.tag_name || github.ref }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
-      - name: Set up JDK 17
+      - name: Check release tag and F-Droid changelogs
+        run: |
+          python3 -B -m unittest discover -s scripts
+          python3 scripts/check_release.py --tag="$RELEASE_TAG"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
+
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
           cache: 'gradle'
 
       - name: Make Gradle wrapper executable
@@ -40,49 +48,51 @@ jobs:
         # Clean build with no daemon to ensure deterministic build reproducibility
         run: ./gradlew clean assembleRelease --no-daemon --no-build-cache
 
-      - name: Locate Build Tools & Sign APK
+      - name: Check release output
+        id: artifact
+        run: |
+          apks=(app/build/outputs/apk/release/*.apk)
+          python3 scripts/check_release.py --tag="$RELEASE_TAG" --apk "${apks[@]}"
+          echo "path=${apks[0]}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign and verify APK
         env:
+          APK_FILE: ${{ steps.artifact.outputs.path }}
           SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$SIGNING_KEY_BASE64" ]; then
-            echo "::warning::SIGNING_KEY_BASE64 secret is not set! Release APK will remain unsigned."
-            exit 0
-          fi
-
-          echo "$SIGNING_KEY_BASE64" | base64 --decode > /tmp/release.keystore
-
-          APK_FILE=$(find app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
-          if [ -z "$APK_FILE" ]; then
-            echo "::error::No APK found in app/build/outputs/apk/release"
+          set -euo pipefail
+          if [[ -z "$SIGNING_KEY_BASE64" || -z "$SIGNING_KEY_ALIAS" || -z "$KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Missing signing credentials. Publication blocked."
             exit 1
           fi
-
-          echo "Found APK: $APK_FILE"
+          keystore=$(mktemp "$RUNNER_TEMP/cyclauncher.XXXXXX")
+          trap 'rm -f -- "$keystore"' EXIT
+          printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > "$keystore"
 
           # Find the latest apksigner in Android SDK
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           echo "Using apksigner: $APKSIGNER"
 
-          $APKSIGNER sign \
-            --ks /tmp/release.keystore \
+          "$APKSIGNER" sign \
+            --ks "$keystore" \
             --ks-key-alias "$SIGNING_KEY_ALIAS" \
-            --ks-pass "pass:$KEYSTORE_PASSWORD" \
-            --key-pass "pass:${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --v4-signing-enabled false \
             "$APK_FILE"
 
-          $APKSIGNER verify --verbose "$APK_FILE"
-          rm -f /tmp/release.keystore
+          "$APKSIGNER" verify --verbose "$APK_FILE"
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
-          files: app/build/outputs/apk/release/*.apk
+          tag_name: ${{ env.RELEASE_TAG }}
+          files: ${{ steps.artifact.outputs.path }}
+          fail_on_unmatched_files: true
           generate_release_notes: true

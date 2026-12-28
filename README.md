@@ -119,7 +119,7 @@ To build and run Cyclauncher locally:
    ```
 2. **Open in IDE:**
    - Open the project in **Android Studio Meerkat / Ladybug (or newer)** or **VS Code**.
-   - Ensure JDK 17+ (or bundled JBR) and Android SDK 36 are installed.
+   - Install JDK 21 for the Gradle daemon and Android SDK 37.
 3. **Build via CLI:**
    ```bash
    # Linux / macOS
