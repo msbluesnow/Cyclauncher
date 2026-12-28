@@ -1,10 +1,10 @@
 # Cyclauncher release guide
 
-The maintainer prepares a release on local `main`. **Pushing a version tag publishes an APK.** Preparing a version, creating a local commit and publishing are separate operations. Stop after local preparation unless the user has authorized publication.
+The maintainer prepares a release on local `master`. **Pushing a version tag publishes an APK.** Preparing a version, creating a local commit and publishing are separate operations. Stop after local preparation unless the user has authorized publication.
 
 ## 1. Select the release
 
-- Inspect the working trees, branches and history. Compare the last [published release](https://github.com/msbluesnow/Cyclauncher/releases) and its tag with `main`. Review merged work and both sides of any divergence. Include fixes, contributors and known limitations from that range only.
+- Inspect the working trees, branches and history. Compare the last [published release](https://github.com/msbluesnow/Cyclauncher/releases) and its tag with `master`. Review merged work and both sides of any divergence. Include fixes, contributors and known limitations from that range only.
 - Select an unused version such as `vX.Y.Z` and increase the integer build number above all published builds. Set `versionName` including the leading `v` and `versionCode` in [app/build.gradle.kts](app/build.gradle.kts). The Git tag must exactly match `versionName`. Keep the application ID `dev.msbs.cyclauncher` and the release signing identity.
 - Update the release summary, version, build and links in [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/index.html](docs/index.html). Review [docs/privacy-policy.html](docs/privacy-policy.html) for the actual data practices, effective date and version. Verify any download links, sizes and screenshots against the finished build.
 
@@ -33,7 +33,7 @@ Stage only the reviewed release files. Review `git diff --cached` and `git diff 
 
 ## 4. Publish only when authorized
 
-1. Recheck the intended GitHub repository, target branch, release commit, tag availability and signing configuration. Local `main` and upstream `master` can have different names. Confirm the remote branch can advance without force and that the reviewed release commit is the one being delivered. Respect any required PR review.
+1. Recheck the intended GitHub repository, release commit, tag availability and signing configuration. Confirm that `origin/master` can advance to the reviewed local `master` commit without force. Respect any required PR review.
 2. Publish the reviewed commit to the agreed branch. Confirm the remote contains it and the checks pass. Create an annotated tag on that exact commit with `git tag -a "$TAG" "$RELEASE_COMMIT" -m "Release $TAG"`, where `RELEASE_COMMIT` is the verified commit ID. Check `git rev-parse "$TAG^{commit}"`. Push only the intended tag with `git push origin "refs/tags/$TAG"`.
 3. Monitor [Release & Reproducible Build](.github/workflows/release.yml). It checks out the tag, validates the changelog and version, builds, signs and verifies a single `Cyclauncher-<versionCode>.apk`, and publishes it to GitHub. Signing material belongs in GitHub Actions secrets. Never paste it into release notes, logs or a commit.
 4. Verify the published tag, title and APK. Download the asset and check it with [apksigner](https://developer.android.com/tools/apksigner) against the trusted signing certificate from the previous release. Apply the reviewed Markdown to the existing GitHub Release. Confirm that the download URL matches `https://github.com/msbluesnow/Cyclauncher/releases/download/<tag>/Cyclauncher-<versionCode>.apk`.

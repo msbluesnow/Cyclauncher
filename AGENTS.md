@@ -2,9 +2,9 @@
 
 ## Working tree and scope
 
-- Default to the local `main` branch for maintainer work. Check `git worktree list`, `git branch -vv` and `git status --short --branch -uall` before editing. A second checkout can have a different branch and different uncommitted changes.
-- If `main` is checked out elsewhere, work in that checkout when available. On a new clone use the transferred `main` if available. If only `master` exists, confirm it contains the intended work before branching from it. Never reset a divergent branch to make it match.
-- Keep commits local unless the user asks for an external action. A release tag pushed to GitHub starts publication. Do not infer a remote branch rename from the local use of `main`. Contributor PRs continue to target the upstream branch described in [CONTRIBUTING.md](CONTRIBUTING.md).
+- Make maintainer changes and commits on local `master`. Check `git worktree list`, `git branch -vv` and `git status --short --branch -uall` before editing. A second checkout can have different uncommitted changes.
+- If `master` is checked out elsewhere, work in that checkout when available. On a new clone verify the source and history of `master` before editing. Never reset a divergent branch to make it match.
+- Keep commits local until the user authorizes a push. Pushing a version tag to GitHub starts publication and needs explicit release authorization. Contributor PRs target `master` as described in [CONTRIBUTING.md](CONTRIBUTING.md).
 - Preserve unrelated edits, including executable bits and debug package overrides. Stage explicit paths or individual hunks. Check `git diff --cached --check` and `git diff --cached --stat`. Use the conventional prefixes in the contributor guide and report commit IDs and remaining changes.
 - Run as a regular user. Keep credentials, signing files, local paths, IDE settings, build output, device identifiers and private automation out of Git and logs. A local checkout may give debug and release the same package ID. Verify the built ID before a device install. Preserve the user's data and default Home app.
 
