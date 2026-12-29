@@ -109,6 +109,7 @@ fun MainMenuScreen(
     onSettingsClick: () -> Unit,
     onOpenHighlightScreen: () -> Unit = {},
     onEditTag: (Tag) -> Unit = {},
+    winterActive: Boolean,
     onOpenWinterGame: () -> Unit = {}
 ) {
     val favoriteItems by viewModel.favoriteItems.collectAsState()
@@ -130,7 +131,9 @@ fun MainMenuScreen(
     val context = LocalContext.current
     val isSnowflakeHidden by SeasonalWinterPrefs.isSnowflakeHidden.collectAsState()
     val bestWinterScore by SeasonalWinterPrefs.bestScore.collectAsState()
-    val showSeasonalSnowflake = SeasonalWinterPrefs.shouldShowHomeSnowflake(isSnowflakeHidden)
+    val showSeasonalSnowflake = SeasonalWinterPrefs.shouldShowHomeSnowflake(
+        isHidden = isSnowflakeHidden, winterActive = winterActive
+    )
     val historyColorFilter = remember(monochromeHistory, primaryTextColor) {
         if (monochromeHistory) {
             androidx.compose.ui.graphics.ColorFilter.colorMatrix(
@@ -157,6 +160,13 @@ fun MainMenuScreen(
         isReorderMode = false
         isHistoryEditMode = false
         isTagFolderReorderMode = false
+    }
+
+    LaunchedEffect(showSeasonalSnowflake) {
+        if (!showSeasonalSnowflake) {
+            selectedFavoritesMenuOffset = null
+            showSeasonalIntroDialog = false
+        }
     }
 
     LaunchedEffect(isActive) {
@@ -573,7 +583,7 @@ fun MainMenuScreen(
             )
         }
 
-        selectedFavoritesMenuOffset?.let { offset ->
+        selectedFavoritesMenuOffset?.takeIf { showSeasonalSnowflake }?.let { offset ->
             FavoritesSeasonalActionMenu(
                 offset = offset,
                 handSide = handSide,
@@ -598,7 +608,7 @@ fun MainMenuScreen(
             )
         }
 
-        if (showSeasonalIntroDialog) {
+        if (showSeasonalSnowflake && showSeasonalIntroDialog) {
             SeasonalSnowflakeIntroDialog(
                 bestScore = bestWinterScore,
                 accentColor = accentColor,

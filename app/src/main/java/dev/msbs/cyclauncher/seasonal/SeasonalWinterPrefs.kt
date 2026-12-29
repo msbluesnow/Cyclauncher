@@ -120,5 +120,6 @@ object SeasonalWinterPrefs {
     /**
      * Returns true when the Favorites star icon should be replaced by the seasonal snowflake.
      */
-    fun shouldShowHomeSnowflake(isHidden: Boolean): Boolean = !isHidden && isWithinSeasonalWindow()
+    fun shouldShowHomeSnowflake(isHidden: Boolean, winterActive: Boolean): Boolean =
+        winterActive && !isHidden
 }

@@ -126,10 +126,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var winterActive by mutableStateOf(SeasonalWinterPrefs.isWithinSeasonalWindow())
+    private var isWinterGameOpen by mutableStateOf(false)
+
+    private fun refreshWinterSeason() {
+        winterActive = SeasonalWinterPrefs.isWithinSeasonalWindow()
+        if (!winterActive) isWinterGameOpen = false
+    }
+
+    private fun openWinterGame() {
+        // A click can arrive before the date-change broadcast.
+        refreshWinterSeason()
+        if (winterActive) isWinterGameOpen = true
+    }
+
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.action
             when (action) {
+                Intent.ACTION_DATE_CHANGED,
+                Intent.ACTION_TIME_CHANGED,
+                Intent.ACTION_TIMEZONE_CHANGED -> refreshWinterSeason()
                 "android.intent.action.PROFILE_AVAILABLE",
                 "android.intent.action.MANAGED_PROFILE_AVAILABLE" -> {
                     widgetUnlockGenerationState.intValue += 1
@@ -309,6 +326,9 @@ class MainActivity : ComponentActivity() {
         }
 
         val systemFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
             addAction(Intent.ACTION_USER_UNLOCKED)
             addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE)
             addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE)
@@ -361,7 +381,6 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(Unit) {
                         SeasonalWinterPrefs.ensureInitialized(applicationContext)
                     }
-                    var isWinterGameOpen by remember { mutableStateOf(false) }
 
                     StatusBarController(
                         viewModel = viewModel,
@@ -585,7 +604,8 @@ class MainActivity : ComponentActivity() {
                                                             isHighlightScreenVisible = true
                                                         },
                                                         onEditTag = { tag -> tagToEditForDialog = tag },
-                                                        onOpenWinterGame = { isWinterGameOpen = true }
+                                                        winterActive = winterActive,
+                                                        onOpenWinterGame = ::openWinterGame
                                                     )
                                                 }
                                             }
@@ -618,7 +638,8 @@ class MainActivity : ComponentActivity() {
                                             viewModel.dismissImportPreviews()
                                             scope.launch { horizontalPagerState.scrollToPageCompat(0, animationsEnabled, fastAnimSpec) }
                                         },
-                                        onOpenWinterGame = { isWinterGameOpen = true }
+                                        winterActive = winterActive,
+                                        onOpenWinterGame = ::openWinterGame
                                     )
                                 }
                             }
@@ -907,6 +928,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshWinterSeason()
         if (appWidgetHost == null && isUserUnlockedSafe()) {
             initAppWidgets()
         }

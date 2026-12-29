@@ -111,6 +111,7 @@ fun SettingsScreen(
     viewModel: LauncherViewModel,
     enabled: Boolean = true,
     onBack: () -> Unit,
+    winterActive: Boolean,
     onOpenWinterGame: () -> Unit = {}
 ) {
     val handSide by viewModel.handSide.collectAsState()
@@ -478,7 +479,7 @@ fun SettingsScreen(
                 onWebsiteClick = { viewModel.openKeepAndroidOpenPage() }
             )
 
-            if (SeasonalWinterPrefs.isWithinSeasonalWindow()) {
+            if (winterActive) {
                 Spacer(modifier = Modifier.height(10.dp))
 
                 val bestWinterScore by SeasonalWinterPrefs.bestScore.collectAsState()
