@@ -184,7 +184,9 @@ When filing a bug report in our [GitHub Issues](https://github.com/msbluesnow/Cy
 ## 🔄 How to Submit Changes
 
 ### 1. Align First: Discord `#development` & Genuine Motivation
-Cyclauncher was created with a clear aesthetic and architectural vision: pure, lightweight, borderless minimalism where the wallpaper remains a first-class citizen.
+Cyclauncher starts with a lightweight, borderless home screen that leaves the wallpaper visible. The [manifesto](docs/vision/MANIFESTO.md) explains why users should be able to change that starting point or keep it as it is.
+
+For customization proposals, read the [project vision](docs/vision/README.md). Describe one concrete user action, what happens for people who keep their current setup, and how someone can undo the change. For example, a swipe to close Search should still allow scrolling over the app list. Treat prototype ideas as proposals until the behavior ships.
 
 * **Genuine Motivation:** We welcome contributors whose primary motivation is genuinely refining and polishing the user experience, rather than rushing code changes.
 * **Discuss Before Coding:** For any UI modifications, new features, or architectural adjustments, **please open a discussion in our Discord server in the `#development` channel first** ([Join Discord](https://discord.gg/Zw4EBe92Qn)).

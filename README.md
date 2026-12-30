@@ -29,6 +29,14 @@ Cyclauncher is **not just yet another bicycle**. Built entirely with **Jetpack C
 > [!TIP]
 > **Cyclauncher v1.4.0 (Build 32)** lets you reverse the Highlights swipe and improves widget handling on Android 17. [Download the signed APK](https://github.com/msbluesnow/Cyclauncher/releases/tag/v1.4.0) or [check the latest version on F-Droid](https://f-droid.org/packages/dev.msbs.cyclauncher/).
 
+## A New Era
+
+> **Surpassing convention. Adaptation on your terms.**
+
+If you can build an entire launcher, why is it so hard to change a single gesture in one you already love?
+
+[Read the manifesto](https://msbluesnow.github.io/Cyclauncher/manifesto/) · [Explore the vision](docs/vision/README.md) · [Join the discussion](https://github.com/msbluesnow/Cyclauncher/discussions/15)
+
 ## 📽️ Demo Showcases
 
 <table style="width: 100%; border: none;">
@@ -132,7 +140,7 @@ To build and run Cyclauncher locally:
 
 ## 🗺️ Roadmap
 
-A continuous, unified timeline of completed milestones and planned updates.
+Check marks show completed milestones. The remaining ideas and the [project vision](docs/vision/README.md) have no assigned release or deadline.
 
 <kbd>&nbsp;✓&nbsp;</kbd> <b>Letter-Based Scroll Wheel</b> — Interactive rectangular scroll wheel for high-performance app retrieval.<br>
 <kbd>&nbsp;✓&nbsp;</kbd> <b>Side Alphabet Search Mode</b> — Ergonomic alphabet index strip for swift one-handed scrubbing and app indexing.<br>

@@ -8,6 +8,12 @@
 - Preserve unrelated edits, including executable bits and debug package overrides. Stage explicit paths or individual hunks. Check `git diff --cached --check` and `git diff --cached --stat`. Use the conventional prefixes in the contributor guide and report commit IDs and remaining changes.
 - Run as a regular user. Keep credentials, signing files, local paths, IDE settings, build output, device identifiers and private automation out of Git and logs. A local checkout may give debug and release the same package ID. Verify the built ID before a device install. Preserve the user's data and default Home app.
 
+## Product direction
+
+- For product planning or changes to customization, gestures, layout editing or recovery, read the [project vision](docs/vision/README.md). Verify current behavior in the code and scope work to the requested change. The prototype is a proposal with no target release.
+- For customization changes, check what happens to existing setups, how users opt in and how they can recover access to apps, Search and Settings. Keep everyday use independent of an account, network access or AI.
+- Write the [manifesto](docs/vision/MANIFESTO.md) in English in the solo author's first-person voice. Use examples to illustrate the project's philosophy. Keep implementation steps, version numbers and deadlines out of the manifesto. Put prototype details and open questions in the vision document.
+
 ## Project guides
 
 Read only the guides relevant to the task. Paths below are relative to the repository, so the same instructions work after a clone.
