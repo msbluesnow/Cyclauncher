@@ -34,4 +34,5 @@ fun main() {
     } finally {
         TimeZone.setDefault(previous)
     }
+    println("WinterSeasonTest: PASSED")
 }
